@@ -302,7 +302,11 @@ function rewrite(pg, style) {
       out += text.slice(last, token.lastIndex) + " " + paint(fg) + " rg ";
       last = token.lastIndex;
     }
-    const background = first && rect && bg && ["f", "F", "f*"].includes(op);
+    const background =
+      first &&
+      rect &&
+      bg &&
+      ["f", "F", "f*", "B", "B*", "b", "b*"].includes(op);
     if (background || (op === "BT" && fg) || (op === "ET" && fg)) {
       out +=
         text.slice(last, m.index) +
@@ -315,7 +319,8 @@ function rewrite(pg, style) {
       if (background) changed = true;
     }
     if (["Do", "sh", "S", "s", "f", "F", "f*", "B", "B*", "BT"].includes(op)) {
-      if (!rect || !["f", "F", "f*"].includes(op)) first = false;
+      if (!rect || !["f", "F", "f*", "B", "B*", "b", "b*"].includes(op))
+        first = false;
       rect = false;
       corners.clear();
     }
