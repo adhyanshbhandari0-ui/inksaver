@@ -1,3 +1,4 @@
+import { classNotes } from "./notes.js";
 import {
   PDFDocument,
   PDFName,
@@ -249,6 +250,7 @@ function artworkMask(c, base) {
 }
 function tint(c, { mode, bg, fg }) {
   if (mode === "original") return;
+  if (mode === "notes") return classNotes(c);
   const ctx = c.getContext("2d"),
     frame = ctx.getImageData(0, 0, c.width, c.height),
     d = frame.data;
@@ -422,15 +424,31 @@ async function pageFor(out, item) {
   const p = pages[item.id],
     style = item.style,
     [w, h] = dimensions(p, item.edit);
+  let sourceSize = 0;
   if (p.f.editable && !["gray", "eco"].includes(style.mode)) {
     try {
-      const [copy] = await out.copyPages(p.f.editable, [p.n]);
-      if (style.mode === "original") return copy;
+      if (style.mode === "original")
+        return (await out.copyPages(p.f.editable, [p.n]))[0];
       const page = await p.f.doc.getPage(p.n + 1);
       const hasText = (await page.getTextContent()).items.some((t) =>
         t.str?.trim(),
       );
-      if (hasText && copy.getRotation().angle === 0) {
+      const src = p.f.editable.getPage(p.n);
+      if (style.mode === "notes" && !hasText) {
+        // Avoid upsampling a single slide-sized scan before printing.
+        const objects = src.node
+          .Resources()
+          ?.lookup(PDFName.of("XObject"))
+          ?.entries();
+        if (objects?.length === 1) {
+          const obj = src.doc.context.lookup(objects[0][1]).dict;
+          const iw = obj.lookup(PDFName.of("Width"))?.asNumber(),
+            ih = obj.lookup(PDFName.of("Height"))?.asNumber();
+          if (Math.abs(iw / ih - w / h) < 0.005) sourceSize = Math.max(iw, ih);
+        }
+      }
+      if (hasText && src.getRotation().angle === 0) {
+        const [copy] = await out.copyPages(p.f.editable, [p.n]);
         const replaced = rewrite(copy, style);
         if (replaced || ink(await draw(p, null, 100)) < 145) return copy;
       }
@@ -441,7 +459,7 @@ async function pageFor(out, item) {
   const c = await draw(
     p,
     item.edit,
-    p.im ? 0 : Math.min(5400, Math.max(w, h) * 3),
+    p.im ? 0 : Math.min(5400, sourceSize || Math.max(w, h) * 3),
   );
   tint(c, style);
   const im = await out.embedPng(await (await blob(c)).arrayBuffer());
@@ -615,7 +633,7 @@ export async function request(path, body) {
     }
     if (save || autosave) {
       try {
-        const library = await import("./storage.js?art=2");
+        const library = await import("./storage.js?v=notes1");
         const indices = [...new Set(list.map((i) => pages[i.id].f.index))];
         const originals = indices.map((i) => sources[i].file);
         const settings = {

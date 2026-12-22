@@ -8,6 +8,16 @@ document
   .querySelectorAll("[data-i]")
   .forEach((el) => (el.outerHTML = icon(el.dataset.i)));
 const button = (name, action) => ($(name).onclick = action);
+const useNotes = new URLSearchParams(location.search).get("notes") === "1";
+if (useNotes)
+  document.querySelector("#home .intro").textContent =
+    "Class notes · Three slides per portrait sheet, with white backgrounds and colored diagrams.";
+const notesLayout = () => ({
+  paper: "original",
+  count: "3",
+  orientation: "portrait",
+  margin: "0",
+});
 const defaults = () => ({ mode: "max", bg: "#FFFFFF", fg: "#000000" });
 const fields = ["paper", "count", "orientation", "margin"];
 let job,
@@ -30,7 +40,7 @@ function error(msg) {
   errorTimer = setTimeout(() => ($("error").hidden = true), 6500);
 }
 async function post(path, body) {
-  return (await import("../engine.js?art=2")).request(path, body);
+  return (await import("../engine.js?v=notes1")).request(path, body);
 }
 async function working(text, fn) {
   $("error").hidden = true;
@@ -46,25 +56,27 @@ async function working(text, fn) {
 }
 $("busy").oncancel = (e) => e.preventDefault();
 function closeJob() {
-  if (job) import("../engine.js?art=2").then((m) => m.close());
+  if (job) import("../engine.js?v=notes1").then((m) => m.close());
   job = null;
 }
 window.addEventListener("pagehide", closeJob);
 window.addEventListener("pageshow", (e) => {
   if (e.persisted) location.reload();
 });
-function initial() {
+function initial(notes = useNotes) {
   return {
     pages: Array.from({ length: job.n }, (_, id) => ({
       id,
-      style: defaults(),
+      style: notes ? { ...defaults(), mode: "notes" } : defaults(),
       checked: true,
     })),
     excluded: [],
     scope: "all",
     deleted: [],
     active: 0,
-    layout: { paper: "original", count: "1", orientation: "auto", margin: "0" },
+    layout: notes
+      ? notesLayout()
+      : { paper: "original", count: "1", orientation: "auto", margin: "0" },
   };
 }
 function sourceIndex(id) {
@@ -163,7 +175,10 @@ function load(files = [null]) {
     if (failures.length) error(failures.join(" · "));
     if (!job || job.n === offset) return;
     if (adding) {
-      const extra = initial().pages.slice(offset);
+      const extra = initial(
+        state.pages.every((p) => !p.checked || p.style.mode === "notes") &&
+          state.pages.some((p) => p.checked),
+      ).pages.slice(offset);
       for (const snapshot of [state, ...past, ...future]) {
         snapshot.pages.push(...structuredClone(extra));
       }
@@ -184,7 +199,7 @@ function load(files = [null]) {
     }
     $("home").hidden = true;
     $("editor").hidden = false;
-    sheetMode = false;
+    if (!adding) sheetMode = useNotes;
     render();
     if (adding)
       document
@@ -395,7 +410,7 @@ function thumbnails() {
     if (thumb.dataset.source !== source) {
       thumb.dataset.source = source;
       thumb.job = () =>
-        import("../engine.js?art=2")
+        import("../engine.js?v=notes1")
           .then((m) => m.thumb(id, edit))
           .then((src) => {
             if (thumb.dataset.source === source) thumb.src = src;
@@ -761,7 +776,9 @@ function apply() {
       style[k] = $(k + "On").checked ? $(k + "Pick").value.toUpperCase() : null;
     custom = { ...style };
   }
+  if (mode === "notes") sheetMode = true;
   change(() => {
+    if (mode === "notes") state.layout = notesLayout();
     for (const p of state.pages)
       if (
         scope === "all" ||
@@ -795,9 +812,11 @@ function syncControls() {
   const s = page().style;
   $("scope").value = state.scope;
   $("mode").value = s.mode;
-  $("colors").hidden = ["gray", "original", "eco"].includes(s.mode);
+  $("colors").hidden = ["gray", "original", "eco", "notes"].includes(s.mode);
   setColors(s);
   $("note").textContent = {
+    notes:
+      "White paper, dark writing and colored diagrams. Starts with three slides on a portrait sheet. Adjust the layout below.",
     max: "White background and black text. Photos and illustrations keep their colors where detected.",
     gray: "Converts the entire page, including images.",
     eco: "Lightens vector colors and darkens editable text.",
@@ -1225,7 +1244,7 @@ button("editPhoto", () => {
       error("Could not open this image. Please try again.");
     }
   };
-  import("../engine.js?art=2")
+  import("../engine.js?v=notes1")
     .then((m) => m.thumb(p.id, null, true))
     .then((src) => (image.src = src))
     .catch(image.onerror);
