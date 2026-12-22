@@ -1,0 +1,568 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <title>InkSaver — Print-Friendly PDF & Image Converter</title>
+    <link rel="icon" href="./static/files.svg" />
+    <link rel="stylesheet" href="./static/style.css" />
+    <script defer src="./static/icons.js"></script>
+    <link rel="stylesheet" href="./static/library.css" />
+    <script defer src="./static/library-icons.js"></script>
+    <script>
+      if (
+        "serviceWorker" in navigator &&
+        !crossOriginIsolated &&
+        !navigator.serviceWorker.controller
+      ) {
+        navigator.serviceWorker.addEventListener(
+          "controllerchange",
+          () => location.reload(),
+          { once: true },
+        );
+      }
+      navigator.serviceWorker?.register("./isolate.js").catch(console.warn);
+    </script>
+    <script defer src="./static/app.js"></script>
+    <script defer src="./static/library.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="nav">
+        <button id="menuToggle" aria-label="Open navigation">
+          <i data-i="Menu"></i></button
+        ><a href="./" class="logo"
+          ><svg width="34" height="40" viewBox="0 0 34 40">
+            <path
+              fill="#2865f4"
+              d="M17 1C14 6 1 18 1 25a16 15 0 0 0 32 0C33 18 20 5 17 1"
+            />
+            <path fill="white" d="M9 32Q4 21 24 17Q26 33 12 33L21 22Z" /></svg
+          >InkSaver</a
+        >
+        <div class="row accountBtns">
+          <button id="help"><i data-i="CircleHelp"></i>How it works</button
+          ><span class="private"
+            ><i data-i="ShieldCheck"></i>Private &amp; secure</span
+          >
+          <button id="account">
+            <i data-i="UserRound"></i><span id="accountName">Sign in</span>
+          </button>
+        </div>
+      </div>
+    </header>
+    <div id="navShade" hidden></div>
+    <nav id="sidebar" aria-label="Main navigation">
+      <div id="navLinks"></div>
+      <div id="space" hidden>
+        <strong id="storageLabel"></strong><progress id="spaceBar"></progress
+        ><small id="spaceText"></small>
+      </div>
+    </nav>
+    <main id="library" hidden>
+      <div class="row libHead">
+        <h1 id="libTitle">My Documents</h1>
+        <button class="primary" id="createFolder">
+          <i data-i="FolderPlus"></i>New folder
+        </button>
+      </div>
+      <div id="libBody">
+        <div id="folders"></div>
+        <div class="libTools">
+          <label class="docSearch"
+            ><i data-i="Search"></i
+            ><input
+              id="searchDocs"
+              aria-label="Search documents"
+              type="search"
+              placeholder="Search documents"
+          /></label>
+          <select id="sortDocs" aria-label="Sort documents">
+            <option value="created">Creation date</option>
+            <option value="name">Filename</option>
+            <option value="size">File size</option>
+            <option value="pages">Page count</option>
+          </select>
+          <button id="reverse" title="Reverse sort order">
+            <i data-i="ArrowUpDown"></i>
+          </button>
+          <button id="gridView" aria-label="Grid view">
+            <i data-i="LayoutGrid"></i>
+          </button>
+          <button id="listView" aria-label="List view">
+            <i data-i="List"></i>
+          </button>
+        </div>
+        <div class="row bulkRow">
+          <label
+            ><input type="checkbox" id="allDocs" /><span id="libCount"></span
+          ></label>
+          <button class="outline" id="bulk" hidden>
+            <i data-i="Download"></i>Download ZIP
+          </button>
+        </div>
+        <div id="docList"></div>
+      </div>
+      <div id="preferences" class="card" hidden>
+        <h3 id="signedIn"></h3>
+        <p id="storeLocation"></p>
+        <label
+          ><input id="autoSave" type="checkbox" />Automatically save my PDF
+          downloads</label
+        >
+        <p>
+          Each PDF goes into your library, including individual files in ZIP
+          downloads.
+        </p>
+        <label
+          ><input id="autoOriginals" type="checkbox" />Keep original files and
+          editing settings with automatic saves</label
+        >
+        <p>
+          This includes removed slides in each source file. Without originals,
+          Edit Again opens the finished PDF.
+        </p>
+        <h3>Move your library</h3>
+        <p>
+          Export an encrypted backup, including retained originals. On another
+          device, create an empty library with the same email and passphrase,
+          then import your backup. This is a snapshot, not automatic sync.
+        </p>
+        <div class="row">
+          <button id="backup">Export backup</button
+          ><button id="importBackup">Import backup</button
+          ><input type="file" id="backupFile" hidden accept=".inksave" />
+        </div>
+        <div class="row">
+          <button id="logout"><i data-i="LogOut"></i>Sign out</button
+          ><button class="primary" id="savePreferences">Save settings</button>
+        </div>
+      </div>
+    </main>
+    <main id="home">
+      <div class="steps">
+        <strong><b>1</b>Upload</strong><em></em><span><b>2</b>Customize</span
+        ><em></em><span><b>3</b>Preview</span><em></em
+        ><span><b>4</b>Download</span>
+      </div>
+      <h1>Print-Friendly PDF Converter</h1>
+      <p class="intro">
+        Save ink on presentations, PDFs and images before you print.
+      </p>
+      <section class="card upload">
+        <div id="drop">
+          <img src="./static/files.svg" width="270" height="137" alt="" />
+          <h2>
+            <span class="desktopPrompt">Drag &amp; drop your files here</span
+            ><span class="phonePrompt">Choose your files</span>
+          </h2>
+          <p>PPT, PPTX, PDF, JPG, PNG, HEIC and more · 100 MB per file</p>
+          <button class="primary" id="choose">
+            <i data-i="Upload"></i>Choose files
+          </button>
+          <input
+            type="file"
+            multiple
+            id="file"
+            accept=".ppt,.pptx,.pdf,.jpg,.jpeg,.jfif,.png,.heic,.heif,.avif,.webp,.tif,.tiff,.gif,.bmp,image/jpeg,image/png,image/heic,image/heif,image/avif,image/webp,image/tiff,image/gif,image/bmp"
+            hidden
+          />
+        </div>
+        <div class="privacy">
+          <i data-i="LockKeyhole"></i>Files are processed locally and cleared
+          automatically unless saved.
+        </div>
+      </section>
+      <div class="sample">
+        No file handy?
+        <button id="sample">
+          Try a sample presentation <i data-i="ArrowRight"></i>
+        </button>
+      </div>
+    </main>
+    <main id="editor" hidden>
+      <div class="toolbar row">
+        <strong id="filename"></strong
+        ><select id="source" aria-label="Jump to file" hidden></select>
+        <button class="outline" id="organize" hidden>
+          <i data-i="Layers"></i>Organize files</button
+        ><button id="addFiles"><i data-i="FilePlus2"></i>Add files</button>
+        <button id="replace">Start over</button>
+        <div class="row history">
+          <button id="undo" title="Undo"><i data-i="Undo2"></i>Undo</button
+          ><button id="redo" title="Redo"><i data-i="Redo2"></i>Redo</button
+          ><button id="reset"><i data-i="RotateCcw"></i>Reset</button>
+        </div>
+      </div>
+      <div class="workspace">
+        <aside class="card" id="slidePanel">
+          <h3>Pages <small id="counts"></small></h3>
+          <div class="row">
+            <label><input type="checkbox" id="all" /> Select all</label
+            ><button id="manage">Manage</button>
+          </div>
+          <small
+            >Uncheck to keep original colors. The page stays in your PDF.</small
+          >
+          <div id="pages"></div>
+        </aside>
+        <section id="center">
+          <div class="row">
+            <h3>Live preview</h3>
+            <button class="outline" id="sheetToggle">View sheet</button>
+            <div class="row">
+              <button id="minus" aria-label="Zoom out">
+                <i data-i="Minus"></i></button
+              ><button id="zoom" title="Reset zoom">100%</button
+              ><button id="plus" aria-label="Zoom in">
+                <i data-i="Plus"></i>
+              </button>
+            </div>
+          </div>
+          <div id="imageTools" hidden>
+            <button class="outline" id="editPhoto">Crop &amp; rotate</button>
+            <small id="pixelSize"></small>
+          </div>
+          <figure id="sheet" hidden>
+            Print sheet
+            <div><img id="sheetImage" alt="Print layout preview" /></div>
+          </figure>
+          <div class="pair" id="pair">
+            <figure>
+              Original
+              <div><img id="before" alt="Original page" /></div>
+            </figure>
+            <figure>
+              Print-friendly
+              <div><img id="after" alt="Modified page" /></div>
+            </figure>
+          </div>
+          <div class="pager row">
+            <button id="prev" aria-label="Previous">
+              <i data-i="ChevronLeft"></i></button
+            ><span id="position"></span
+            ><button id="next" aria-label="Next">
+              <i data-i="ChevronRight"></i>
+            </button>
+          </div>
+          <p id="saving" role="status"></p>
+          <p id="warning"></p>
+          <small
+            >Maximum Ink Saving also lightens dark slide images. Check contrast
+            and complex artwork before printing.</small
+          >
+        </section>
+        <section id="colorPanel" class="card controls">
+          <h3><i data-i="Palette"></i> Customize colors</h3>
+          <label
+            >Apply to<select id="scope">
+              <option value="all">All pages</option>
+              <option value="selected">Selected pages</option>
+              <option id="fileScope" value="file" hidden>Current file</option>
+              <option value="current">Current page</option>
+            </select></label
+          >
+          <label
+            >Preset<select id="mode">
+              <option value="max">Maximum Ink Saving</option>
+              <option value="gray">Grayscale</option>
+              <option value="eco">Eco Color</option>
+              <option value="custom">Custom</option>
+              <option value="original">Original colors</option>
+            </select></label
+          >
+          <small id="note"></small>
+          <div id="colors"></div>
+          <button id="apply" class="outline">Apply colors</button>
+          <hr />
+          <h3 id="printPanel"><i data-i="Printer"></i> Print layout</h3>
+          <div class="fields">
+            <label
+              >Paper<select id="paper">
+                <option value="original">Original</option>
+                <option value="a4">A4</option>
+              </select></label
+            >
+            <label
+              >Slides per page<select id="count">
+                <option>1</option>
+                <option>2</option>
+                <option>3</option>
+                <option>4</option>
+                <option>6</option>
+                <option>9</option>
+              </select></label
+            >
+            <label
+              >Orientation<select id="orientation">
+                <option value="auto">Auto</option>
+                <option value="portrait">Portrait</option>
+                <option value="landscape">Landscape</option>
+              </select></label
+            >
+            <label
+              >Margin (mm)<input
+                type="number"
+                min="0"
+                max="50"
+                value="0"
+                step="0.1"
+                id="margin"
+            /></label>
+          </div>
+          <label id="singleOutput"
+            >Download format<select id="format">
+              <option value="combined">PDF</option>
+              <option value="png">PNG image</option>
+              <option value="jpg">JPG image</option>
+            </select></label
+          >
+          <button class="outline" id="saveLibrary">
+            <i data-i="BookMarked"></i>Save to Library
+          </button>
+          <small id="autoNote" hidden>PDF downloads save automatically.</small>
+          <button class="primary" id="exportFiles" hidden>
+            <i data-i="Download"></i>Export files
+          </button>
+          <button class="primary" id="download">
+            <i data-i="Download"></i
+            ><span id="singleLabel">Download PDF</span></button
+          ><small id="sheets"></small>
+        </section>
+      </div>
+      <nav id="quick" aria-label="Editor shortcuts">
+        <button data-panel="slidePanel"><i data-i="Layers"></i>Pages</button>
+        <button data-panel="center"><i data-i="Eye"></i>Preview</button>
+        <button data-panel="colorPanel"><i data-i="Palette"></i>Colors</button>
+        <button data-panel="printPanel"><i data-i="Printer"></i>Layout</button>
+        <button id="quickExport"><i data-i="Download"></i>Export</button>
+      </nav>
+    </main>
+    <dialog
+      id="exitDialog"
+      aria-labelledby="exitTitle"
+      aria-describedby="exitText"
+    >
+      <h2 id="exitTitle">Exit the editor?</h2>
+      <p id="exitText">
+        Your edits will be discarded. Your original files and downloaded PDFs
+        will stay on your device.
+      </p>
+      <div class="row">
+        <button id="stay" autofocus>Keep editing</button
+        ><button id="leave">Exit editor</button>
+      </div>
+    </dialog>
+    <dialog id="photoEditor" aria-labelledby="photoTitle">
+      <form method="dialog">
+        <button aria-label="Cancel image edits">×</button>
+      </form>
+      <h2 id="photoTitle">Crop &amp; rotate</h2>
+      <p id="photoName"></p>
+      <div id="photoStage">
+        <canvas id="photoCanvas" aria-label="Image crop preview"></canvas>
+        <div id="cropFrame">
+          <span data-corner="nw"></span><span data-corner="ne"></span>
+          <span data-corner="sw"></span><span data-corner="se"></span>
+        </div>
+      </div>
+      <div class="row photoActions">
+        <button id="turnLeft" title="Rotate left 90 degrees">
+          <i data-i="RotateCcw"></i>Left
+        </button>
+        <button id="turnRight" title="Rotate right 90 degrees">
+          <i data-i="RotateCw"></i>Right
+        </button>
+        <button id="uncrop">Full image</button
+        ><button id="photoReset">Reset</button>
+      </div>
+      <small
+        >Drag a corner to crop or move the frame. You can also enter exact pixel
+        values.</small
+      >
+      <div id="cropValues">
+        <label
+          >Left<input id="cropX" type="number" min="0" inputmode="numeric"
+        /></label>
+        <label
+          >Top<input id="cropY" type="number" min="0" inputmode="numeric"
+        /></label>
+        <label
+          >Width<input id="cropW" type="number" min="1" inputmode="numeric"
+        /></label>
+        <label
+          >Height<input id="cropH" type="number" min="1" inputmode="numeric"
+        /></label>
+      </div>
+      <div class="row photoFoot">
+        <small id="cropStatus" role="status"></small
+        ><button class="primary" id="savePhoto">Apply to image</button>
+      </div>
+    </dialog>
+    <dialog id="fileManager" aria-labelledby="fileTitle">
+      <form method="dialog"><button aria-label="Close">×</button></form>
+      <h2 id="fileTitle">Organize &amp; export files</h2>
+      <p>
+        Drag a file or use the arrows to move all its pages. Check the files you
+        want to export.
+      </p>
+      <div class="row">
+        <label><input id="everyFile" type="checkbox" /> Select all files</label
+        ><small id="fileTotal"></small>
+      </div>
+      <div id="fileList"></div>
+      <label
+        >Output<select id="outputMode">
+          <option value="combined">Combine checked files into one PDF</option>
+          <option value="separate">Separate PDF for each checked file</option>
+          <option value="mixed">
+            Combine checked files + keep others separate
+          </option>
+          <option value="png">PNG images of checked files</option>
+          <option value="jpg">JPG images of checked files</option>
+        </select></label
+      >
+      <p id="fileSummary" role="status"></p>
+      <div class="row fileActions">
+        <button class="outline" id="saveOrder">Apply order</button>
+        <button class="primary" id="exportNow">
+          <i data-i="Download"></i><span id="exportLabel">Download</span>
+        </button>
+      </div>
+    </dialog>
+    <dialog id="guide">
+      <form method="dialog"><button aria-label="Close">×</button></form>
+      <h2>How it works</h2>
+      <ol>
+        <li>
+          Choose presentations, PDFs or photos. Supported images include JPG,
+          PNG, HEIC, HEIF, AVIF, WebP, BMP, GIF and TIFF. All TIFF pages are
+          loaded. Moving images use the first frame. Add files later without
+          losing edits. Use the file menu to jump between documents.
+        </li>
+        <li>
+          Choose a preset or customize colors. Changes apply immediately to the
+          chosen pages. Use Apply colors to repeat the same settings.
+        </li>
+        <li>
+          Compare each page and check readability. Use the handles or arrows to
+          reorder pages, or use Manage to remove and restore pages.
+        </li>
+        <li>
+          Choose a sheet layout and download your PDF. Margins apply to the
+          outside of each sheet. Use Organize files to rearrange entire
+          documents and check which ones to combine. File checkboxes control
+          export only. Slide checkboxes control color edits. Combined PDF
+          follows the sidebar order. Separate PDFs start a new sheet for each
+          file and are downloaded together as a ZIP.
+        </li>
+      </ol>
+      <p>
+        LibreOffice may substitute missing fonts. Text inside images stays part
+        of the image. Grayscale changes the whole page. Eco Color lightens page
+        colors. Grayscale, Eco Color and flattened pages may export as images.
+        Deselect a page to keep its original PDF content.
+      </p>
+      <p>
+        Processing runs in this tab. PowerPoint requires about 74 MB of engine
+        files on first use. Close the editor to release temporary files. Saved
+        projects stay in this browser until removed or site data is cleared.
+      </p>
+    </dialog>
+    <dialog id="manager">
+      <form method="dialog"><button aria-label="Close">×</button></form>
+      <h2>Manage pages</h2>
+      <p id="selected"></p>
+      <div class="row">
+        <button class="outline" id="remove">Delete selected</button
+        ><button class="outline" id="keep">Keep only selected</button>
+      </div>
+      <hr />
+      <label
+        >Current page positions<input
+          id="range"
+          placeholder="e.g. 2, 5–12" /></label
+      ><button id="deleteRange" class="outline">Delete range</button>
+      <hr />
+      <h3>Deleted pages</h3>
+      <div id="deleted"></div>
+      <button class="outline" id="restore">Restore all</button>
+    </dialog>
+    <dialog id="loginDialog" class="libraryDialog">
+      <form method="dialog"><button aria-label="Close">×</button></form>
+      <h2 id="loginTitle">Sign in to InkSaver</h2>
+      <p id="loginNote"></p>
+      <form id="credentials">
+        <label
+          >Email for this device<input
+            id="email"
+            required
+            type="email"
+            autocomplete="email"
+        /></label>
+        <label
+          >Local passphrase<input
+            id="password"
+            required
+            type="password"
+            minlength="10"
+            maxlength="256"
+            placeholder="At least 10 characters"
+            autocomplete="current-password"
+        /></label>
+        <p id="loginError" role="alert"></p>
+        <button id="loginSubmit" class="primary">Sign in</button>
+      </form>
+      <button id="swapLogin">Create an account</button>
+    </dialog>
+    <dialog id="saveDialog" class="libraryDialog">
+      <form method="dialog"><button aria-label="Close">×</button></form>
+      <h2>Save to Library</h2>
+      <p id="saveDescription"></p>
+      <label>Document name<input id="saveName" maxlength="100" /></label>
+      <label>Folder<select id="saveFolder"></select></label>
+      <label
+        ><input type="checkbox" id="retainSources" />Keep originals and editing
+        settings</label
+      >
+      <small
+        >Includes removed pages in the original files. Otherwise Edit Again
+        starts from the finished PDF.</small
+      >
+      <button class="primary" id="confirmSave">Save PDF</button>
+    </dialog>
+    <dialog class="libraryDialog" id="itemDialog">
+      <form method="dialog"><button aria-label="Close">×</button></form>
+      <h2 id="itemTitle"></h2>
+      <input aria-label="Name" id="itemName" maxlength="100" /><select
+        aria-label="Destination folder"
+        id="itemFolder"
+      ></select>
+      <button id="itemConfirm" class="primary">Save</button>
+    </dialog>
+    <dialog id="pdfView">
+      <form method="dialog"><button aria-label="Close">×</button></form>
+      <h3 id="pdfName"></h3>
+      <div id="pdfPages"></div>
+    </dialog>
+    <dialog id="restoreDialog" class="libraryDialog">
+      <form method="dialog"><button aria-label="Close">×</button></form>
+      <h2>Restore library</h2>
+      <label
+        >Original backup passphrase<input
+          type="password"
+          id="restorePassphrase"
+          autocomplete="off"
+      /></label>
+      <button id="restoreConfirm" class="primary">Restore backup</button>
+    </dialog>
+    <dialog id="busy">
+      <h3 id="task"></h3>
+      <progress></progress>
+    </dialog>
+    <div id="error" role="alert" hidden></div>
+  </body>
+</html>

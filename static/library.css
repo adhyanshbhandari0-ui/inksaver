@@ -1,0 +1,510 @@
+:root {
+  --rail: 226px;
+}
+header {
+  position: relative;
+  z-index: 13;
+}
+.nav {
+  width: auto;
+  max-width: none;
+  padding: 0 3%;
+  gap: 16px;
+}
+.nav .accountBtns {
+  margin-left: auto;
+}
+#account {
+  background: #edf3ff;
+  color: var(--blue);
+  padding: 10px 15px;
+}
+#accountName {
+  max-width: 180px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+#sidebar {
+  position: fixed;
+  z-index: 12;
+  top: 78px;
+  bottom: 0;
+  left: 0;
+  background: #fff;
+  width: var(--rail);
+  border-right: 1px solid var(--line);
+  padding: 30px 15px 20px;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+#navLinks {
+  display: grid;
+  gap: 4px;
+}
+#navLinks button {
+  width: 100%;
+  justify-content: flex-start;
+  padding: 13px 15px;
+  gap: 13px;
+  color: #465878;
+}
+#navLinks button:nth-child(2) {
+  margin-bottom: 16px;
+}
+#navLinks button:last-child {
+  margin-top: 14px;
+  border-top: 1px solid var(--line);
+}
+#navLinks .chosen,
+.chosen {
+  background: #ebf2ff;
+  color: var(--blue) !important;
+}
+#space {
+  margin-top: auto;
+  padding: 18px 12px 0;
+  font-size: 13px;
+}
+#space progress {
+  height: 8px;
+  margin: 10px 0;
+  accent-color: var(--blue);
+}
+#navShade {
+  position: fixed;
+  inset: 0;
+  background: #14213d55;
+  z-index: 11;
+}
+#home,
+#library {
+  margin-left: var(--rail);
+}
+#home {
+  padding-inline: 4%;
+}
+#home h1 {
+  font-size: clamp(32px, 4vw, 48px);
+}
+body.editing:not(.drawerOpen) #sidebar,
+body:not(.editing) #menuToggle {
+  display: none;
+}
+body.drawerOpen #sidebar {
+  display: flex;
+}
+body.drawerOpen {
+  overflow: hidden;
+}
+#library {
+  padding: clamp(20px, 4vw, 60px);
+  min-height: calc(100vh - 78px);
+  background: #f6f8fc;
+}
+#library h1 {
+  font-size: clamp(25px, 3vw, 37px);
+  margin: 0;
+  letter-spacing: -0.04em;
+}
+#library .primary,
+.libraryDialog .primary {
+  font-size: 14px;
+  padding: 12px 18px;
+  margin: 0;
+}
+.libHead {
+  margin-bottom: 27px;
+}
+.libTools,
+.bulkRow,
+.docTop,
+.docActions,
+#folders,
+.docSearch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.docSearch {
+  flex: 1;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 0 12px;
+  color: var(--muted);
+}
+.docSearch input {
+  border: 0;
+  padding: 12px 2px;
+  margin: 0;
+}
+#sortDocs {
+  width: auto;
+  margin: 0;
+  padding: 11px;
+}
+.libTools button {
+  min-height: 40px;
+  min-width: 40px;
+}
+#folders {
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+#folders button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.bulkRow {
+  min-height: 56px;
+  margin: 3px 0;
+}
+#docList {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 265px), 1fr));
+  gap: 18px;
+}
+.docCard {
+  position: relative;
+  background: #fff;
+  border-radius: 15px;
+  border: 1px solid var(--line);
+  box-shadow: 0 3px 12px #253e6806;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.docCard:has(:checked) {
+  outline: 2px solid var(--blue);
+}
+.docCard > input {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  z-index: 1;
+  cursor: pointer;
+  width: 19px;
+  height: 19px;
+}
+.docCard .cover {
+  border-radius: 14px 14px 0 0;
+  background: #e7edf7;
+  padding: 18px;
+  height: 182px;
+}
+.cover img {
+  max-height: 100%;
+  max-width: 100%;
+  box-shadow: 0 4px 13px #21334d21;
+}
+.docBody {
+  padding: 14px 16px;
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.docBody small {
+  margin-top: 4px;
+}
+.docTop {
+  justify-content: space-between;
+}
+.docTop strong {
+  overflow-wrap: anywhere;
+  min-width: 0;
+  letter-spacing: -0.02em;
+}
+.gold svg {
+  fill: #ffbc33;
+  color: #e69c12;
+}
+.docActions {
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  gap: 0;
+  padding: 6px 10px;
+  flex-wrap: wrap;
+}
+.docActions button,
+.docActions a {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  width: 32px;
+  height: 36px;
+  border-radius: 7px;
+  color: #526581;
+  font-size: 13px;
+}
+.docActions a:hover,
+.docActions button:hover {
+  color: var(--blue);
+  background: var(--soft);
+}
+.docActions button[aria-label="Restore"] {
+  width: auto;
+  display: flex;
+}
+.docActions button[aria-label="Delete"]:hover,
+#logout {
+  color: #ab2840;
+}
+#docList.list {
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+.list .docCard {
+  flex-direction: row;
+  align-items: center;
+  padding: 6px 12px;
+  gap: 12px;
+}
+.list .docCard > input {
+  position: static;
+  flex: none;
+}
+.list .cover {
+  width: 88px;
+  height: 81px;
+  border-radius: 6px;
+  padding: 5px;
+}
+.list .docBody {
+  padding: 6px;
+}
+.list .docActions {
+  border: 0;
+}
+.emptyLib {
+  grid-column: 1/-1;
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  margin: 7vh auto;
+  color: #516684;
+  text-align: center;
+}
+.emptyLib > svg.icon {
+  width: 48px;
+  height: 48px;
+  stroke-width: 1.3;
+}
+.emptyLib button {
+  color: var(--blue);
+}
+#preferences {
+  max-width: 650px;
+  padding: 26px;
+  overflow-wrap: anywhere;
+}
+#preferences label,
+.libraryDialog label {
+  margin-top: 20px;
+  font-size: 14px;
+  font-weight: 600;
+}
+#preferences p {
+  margin: 6px 0 20px;
+  font-size: 14px;
+}
+#preferences .row {
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.libraryDialog .primary {
+  width: 100%;
+  margin-top: 18px;
+}
+#credentials {
+  float: none;
+}
+#credentials button {
+  font-size: 15px;
+  padding: 12px;
+}
+#swapLogin {
+  margin: 14px auto 0;
+  color: var(--blue);
+}
+#loginError {
+  color: #b2223e;
+}
+#pdfView {
+  width: min(96vw, 1050px);
+  padding: 16px;
+}
+#pdfName {
+  overflow-wrap: anywhere;
+  min-height: 38px;
+  padding-right: 12px;
+}
+#pdfPages {
+  overflow: auto;
+  height: 75vh;
+  background: #e9eef6;
+  overscroll-behavior: contain;
+  padding: 10px;
+}
+#pdfPages img {
+  display: block;
+  margin: 0 auto 15px;
+  width: 100%;
+  min-height: 90px;
+  box-shadow: 0 3px 12px #233f631f;
+}
+.toast {
+  position: fixed;
+  z-index: 50;
+  bottom: 100px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #116a52;
+  color: white;
+  padding: 14px 21px;
+  border-radius: 12px;
+  max-width: 90%;
+  width: max-content;
+}
+#saveLibrary {
+  margin-top: 20px;
+}
+@media (min-width: 961px) {
+  body:not(.editing) header {
+    position: sticky;
+    top: 0;
+  }
+}
+@media (max-width: 960px) {
+  body:not(.editing) #menuToggle {
+    display: flex;
+  }
+  body:not(.drawerOpen) #sidebar {
+    display: none;
+  }
+  #home,
+  #library {
+    margin: 0;
+  }
+  .private {
+    display: none;
+  }
+  #menuToggle {
+    min-width: 40px;
+  }
+  .nav {
+    gap: 5px;
+  }
+}
+body.drawerOpen #sidebar {
+  top: 0;
+  z-index: 16;
+  width: 250px;
+  padding-top: max(24px, env(safe-area-inset-top));
+}
+body.drawerOpen #navShade {
+  z-index: 15;
+}
+@media (max-width: 720px) {
+  #help {
+    font-size: 0;
+    gap: 0;
+  }
+  .accountBtns {
+    gap: 4px;
+  }
+  #account {
+    padding: 8px;
+    gap: 4px;
+  }
+  #accountName {
+    max-width: 88px;
+  }
+  #library {
+    padding: 24px 14px;
+  }
+  .libTools {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .docSearch {
+    flex: 1 0 100%;
+  }
+  #sortDocs {
+    flex: 1;
+    min-width: 0;
+  }
+  .list .docCard {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .list .docActions {
+    width: 100%;
+    padding: 0;
+  }
+  .list .cover {
+    width: 52px;
+    height: 62px;
+  }
+  .docActions button,
+  .docActions a {
+    height: 42px;
+    min-height: 40px;
+    width: 36px;
+  }
+  #preferences {
+    padding: 16px;
+  }
+  #library .primary {
+    padding: 10px;
+  }
+  .libraryDialog input {
+    font-size: 16px;
+  }
+}
+@media (max-width: 380px) {
+  #accountName {
+    max-width: 60px;
+  }
+  #account svg {
+    display: none;
+  }
+  .logo {
+    font-size: 19px;
+  }
+  .logo svg {
+    width: 22px;
+  }
+}
+.actionName {
+  display: none;
+}
+@media (max-width: 720px), (pointer: coarse) {
+  .docActions {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    width: 100%;
+    gap: 5px 0;
+  }
+  .docActions a,
+  .docActions button {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    height: 48px;
+    text-decoration: none;
+    font-size: 11px;
+  }
+  .docActions:has([aria-label="Restore"]) {
+    display: flex;
+    justify-content: end;
+  }
+  .actionName {
+    display: block;
+  }
+  .list .docCard {
+    flex-wrap: wrap;
+  }
+}

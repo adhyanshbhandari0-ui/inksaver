@@ -1,0 +1,586 @@
+import {
+  PDFDocument,
+  PDFName,
+  PDFArray,
+  decodePDFRawStream,
+} from "./pdf/lib.js";
+import * as js from "./pdf/pdf.min.mjs";
+import { zipSync } from "./zip.js";
+const base = new URL("./pdf/", import.meta.url).href;
+js.GlobalWorkerOptions.workerSrc = base + "pdf.worker.min.mjs";
+const pdf = (data) =>
+  js.getDocument({
+    data: data.slice(),
+    isEvalSupported: false,
+    standardFontDataUrl: base + "standard_fonts/",
+    cMapUrl: base + "cmaps/",
+    cMapPacked: true,
+    wasmUrl: base + "wasm/",
+    useSystemFonts: true,
+  }).promise;
+const canvas = (w, h) =>
+  Object.assign(document.createElement("canvas"), {
+    width: Math.max(1, Math.round(w)),
+    height: Math.max(1, Math.round(h)),
+  });
+const blob = (c, t = "image/png") =>
+  new Promise((resolve, reject) =>
+    c.toBlob(
+      (b) =>
+        b ? resolve(b) : reject(Error("Image too large for this device.")),
+      t,
+      0.98,
+    ),
+  );
+const rgb = (h) =>
+  h
+    ?.slice(1)
+    .match(/../g)
+    .map((x) => parseInt(x, 16));
+const paint = (h) =>
+  rgb(h)
+    .map((v) => (v / 255).toFixed(5))
+    .join(" ");
+const original = { mode: "original" };
+const sources = [],
+  pages = [];
+let meta;
+export function close() {
+  for (const f of sources) f.doc?.loadingTask.destroy();
+  pages.length = sources.length = 0;
+  meta = null;
+}
+async function images(file, ext) {
+  if (["tif", "tiff"].includes(ext)) {
+    const { default: t } = await import("./tiff.js"),
+      raw = await file.arrayBuffer(),
+      ifds = t.decode(raw),
+      out = [];
+    for (const i of ifds) {
+      t.decodeImage(raw, i);
+      const c = canvas(i.width, i.height);
+      c.getContext("2d").putImageData(
+        new ImageData(new Uint8ClampedArray(t.toRGBA8(i)), i.width, i.height),
+        0,
+        0,
+      );
+      out.push(await createImageBitmap(c));
+    }
+    return out;
+  }
+  try {
+    return [await createImageBitmap(file)];
+  } catch (e) {
+    if (!["heic", "heif"].includes(ext))
+      throw Error("Cannot decode this image. Try a PNG or JPEG.");
+    const { heicTo } = await import("./heic.js");
+    return [
+      await createImageBitmap(await heicTo({ blob: file, type: "image/png" })),
+    ];
+  }
+}
+export async function add(file) {
+  if (!file)
+    file = new File(
+      [await (await fetch("./sample.pdf")).blob()],
+      "Ocean currents.pdf",
+    );
+  const ext = file.name.split(".").pop().toLowerCase();
+  let f = { file, index: sources.length },
+    list = [];
+  if (["pdf", "ppt", "pptx"].includes(ext)) {
+    const data =
+      ext === "pdf"
+        ? new Uint8Array(await file.arrayBuffer())
+        : await (await import("./office/convert.js")).convert(file);
+    f.doc = await pdf(data);
+    f.editable = await PDFDocument.load(data, { updateMetadata: false }).catch(
+      () => null,
+    );
+    for (let n = 0; n < f.doc.numPages; n++) {
+      const pg = await f.doc.getPage(n + 1),
+        v = pg.getViewport({ scale: 1 });
+      list.push({ f, n, w: v.width, h: v.height });
+    }
+  } else {
+    const pics = await images(file, ext);
+    list = pics.map((im, n) => ({
+      f,
+      n,
+      im,
+      w: im.width * 0.75,
+      h: im.height * 0.75,
+    }));
+  }
+  if (!list.length) throw Error("No readable pages found.");
+  if (!meta) meta = { id: crypto.randomUUID(), files: [], n: 0, warn: [] };
+  meta.files.push({
+    name: file.name,
+    start: pages.length,
+    n: list.length,
+    sizes: f.doc ? null : list.map((p) => [p.im.width, p.im.height]),
+  });
+  sources.push(f);
+  for (const p of list) {
+    pages.push(p);
+    meta.n++;
+    if (p.im) meta.warn.push(meta.n);
+  }
+  return structuredClone(meta);
+}
+function dimensions(p, edit) {
+  const b = edit?.box;
+  return b ? [(b[2] - b[0]) * 0.75, (b[3] - b[1]) * 0.75] : [p.w, p.h];
+}
+async function draw(p, edit, max) {
+  const [w, h] = dimensions(p, edit),
+    s = max ? max / Math.max(w, h) : 1 / 0.75;
+  const c = canvas(w * s, h * s),
+    ctx = c.getContext("2d", { willReadFrequently: true });
+  ctx.fillStyle = "white";
+  ctx.fillRect(0, 0, c.width, c.height);
+  if (p.im) {
+    const turn = edit?.turn || 0,
+      [x, y] = edit?.box || [0, 0],
+      { width: a, height: b } = p.im;
+    ctx.scale(s * 0.75, s * 0.75);
+    ctx.translate(
+      (turn === 1 || turn === 2 ? (turn === 1 ? b : a) : 0) - x,
+      (turn === 2 || turn === 3 ? (turn === 2 ? b : a) : 0) - y,
+    );
+    ctx.rotate((turn * Math.PI) / 2);
+    ctx.drawImage(p.im, 0, 0);
+  } else {
+    const page = await p.f.doc.getPage(p.n + 1);
+    await page.render({
+      canvasContext: ctx,
+      viewport: page.getViewport({ scale: s }),
+    }).promise;
+    page.cleanup();
+  }
+  return c;
+}
+export async function thumb(id, edit, large) {
+  return (await draw(pages[id], edit, large ? 1800 : 240)).toDataURL();
+}
+function ink(c) {
+  const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+  let n = 0;
+  for (let i = 0; i < d.length; i += 4)
+    n += 255 - (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114);
+  return n / (d.length / 4);
+}
+function tint(c, { mode, bg, fg }) {
+  if (mode === "original") return;
+  const ctx = c.getContext("2d"),
+    frame = ctx.getImageData(0, 0, c.width, c.height),
+    d = frame.data;
+  let dark = 0,
+    light = 0;
+  const hist = new Uint32Array(4096);
+  for (let i = 0; i < d.length; i += 16) {
+    let v = (d[i] + d[i + 1] + d[i + 2]) / 3;
+    if (v < 72) dark++;
+    if (v > 220) light++;
+    hist[(d[i] >> 4) * 256 + (d[i + 1] >> 4) * 16 + (d[i + 2] >> 4)]++;
+  }
+  const peak = hist.indexOf(Math.max(...hist)),
+    common = hist[peak] > (d.length / 16) * 0.18;
+  const board = common && dark > (d.length / 16) * 0.34,
+    paper = common && light > (d.length / 16) * 0.5;
+  const base = [(peak >> 8) * 16, ((peak >> 4) & 15) * 16, (peak & 15) * 16];
+  if (!board && !paper && !["eco", "gray"].includes(mode)) return;
+  const back = rgb(bg),
+    front = rgb(fg);
+  for (let i = 0; i < d.length; i += 4) {
+    const r = d[i],
+      g = d[i + 1],
+      b = d[i + 2],
+      v = 0.299 * r + 0.587 * g + 0.114 * b;
+    if (mode === "gray") {
+      d[i] = d[i + 1] = d[i + 2] = v;
+      continue;
+    }
+    if (mode === "eco") {
+      for (let j = 0; j < 3; j++)
+        d[i + j] = v < 50 ? d[i + j] : 100 + d[i + j] * 0.608;
+      continue;
+    }
+    if (!board && Math.max(r, g, b) - Math.min(r, g, b) > 40) continue;
+    let t = board
+      ? Math.max(
+          (r - base[0]) / (255 - base[0]),
+          (g - base[1]) / (255 - base[1]),
+          (b - base[2]) / (255 - base[2]),
+        )
+      : 1 - v / 255;
+    if (t < 0.065) t = 0;
+    for (let j = 0; j < 3; j++) {
+      const a = back?.[j] ?? (board ? 0 : 255),
+        b = front?.[j] ?? (board ? 255 : 0);
+      if (mode === "max" && board)
+        d[i + j] =
+          t === 0
+            ? 255
+            : 255 - 255 * Math.max(0, (d[i + j] - base[j]) / (255 - base[j]));
+      else d[i + j] = a + (b - a) * t;
+    }
+  }
+  ctx.putImageData(frame, 0, 0);
+}
+// Tokenize content streams without interpreting literal strings as drawing commands.
+function rewrite(pg, style) {
+  const { bg, fg } = style,
+    contents = pg.node.Contents(),
+    ctx = pg.doc.context;
+  if (!contents) return false;
+  const streams =
+    contents instanceof PDFArray
+      ? contents.asArray().map((r) => ctx.lookup(r))
+      : [contents];
+  let text = "";
+  for (const item of streams) {
+    const bytes = decodePDFRawStream(item).decode();
+    for (let i = 0; i < bytes.length; i += 16384)
+      text += String.fromCharCode(...bytes.subarray(i, i + 16384));
+    text += "\n";
+  }
+  const { x, y, width: w, height: h } = pg.getCropBox();
+  let out = bg
+      ? "q " + paint(bg) + " rg " + [x, y, w, h].join(" ") + " re f Q\n"
+      : "",
+    last = 0,
+    first = true,
+    rect = false,
+    changed = false;
+  const token =
+    /%[^\r\n]*|\(|<<|<[^>]*>|\/[^\s()<>\[\]\/%]*|[^\s()<>\[\]\/%]+/g;
+  let m,
+    nums = [],
+    corners = new Set(),
+    inText = false;
+  while ((m = token.exec(text))) {
+    const op = m[0];
+    if (op === "(") {
+      let n = 1,
+        i = token.lastIndex;
+      for (; i < text.length && n; i++) {
+        if (text[i] === "\\") i++;
+        else if (text[i] === "(") n++;
+        else if (text[i] === ")") n--;
+      }
+      token.lastIndex = i;
+      continue;
+    }
+    if (op === "BI") return false;
+    if (op.startsWith("%")) continue;
+    if (Number.isFinite(+op)) {
+      nums.push(+op);
+      continue;
+    }
+    if (op === "re")
+      rect =
+        Math.abs(nums.at(-2)) >= w * 0.95 && Math.abs(nums.at(-1)) >= h * 0.95;
+    if (["m", "c", "n"].includes(op)) {
+      rect = false;
+      corners.clear();
+    }
+    if (op === "m" || op === "l") {
+      const a = nums.at(-2),
+        b = nums.at(-1);
+      const edge = (v, start, len) =>
+        Math.abs(v - start) < 1 ? 0 : Math.abs(v - start - len) < 1 ? 1 : null;
+      const ex = edge(a, x, w),
+        ey = edge(b, y, h);
+      if (ex === null || ey === null) corners.clear();
+      else corners.add(ex + 2 * ey);
+      rect = corners.size === 4;
+    }
+    if (op === "BT") inText = true;
+    if (op === "ET") inText = false;
+    if (inText && fg && ["rg", "g", "k", "sc", "scn"].includes(op)) {
+      out += text.slice(last, token.lastIndex) + " " + paint(fg) + " rg ";
+      last = token.lastIndex;
+    }
+    const background = first && rect && bg && ["f", "F", "f*"].includes(op);
+    if (background || (op === "BT" && fg) || (op === "ET" && fg)) {
+      out +=
+        text.slice(last, m.index) +
+        (background
+          ? "q " + paint(bg) + " rg " + op + " Q"
+          : op === "BT"
+            ? "q BT " + paint(fg) + " rg " + paint(fg) + " RG"
+            : "ET Q");
+      last = token.lastIndex;
+      if (background) changed = true;
+    }
+    if (["Do", "sh", "S", "s", "f", "F", "f*", "B", "B*", "BT"].includes(op)) {
+      if (!rect || !["f", "F", "f*"].includes(op)) first = false;
+      rect = false;
+      corners.clear();
+    }
+    nums = [];
+  }
+  out += text.slice(last);
+  pg.node.set(
+    PDFName.of("Contents"),
+    ctx.register(ctx.flateStream(Uint8Array.from(out, (x) => x.charCodeAt(0)))),
+  );
+  return changed;
+}
+async function pageFor(out, item) {
+  const p = pages[item.id],
+    style = item.style,
+    [w, h] = dimensions(p, item.edit);
+  if (p.f.editable && !["gray", "eco"].includes(style.mode)) {
+    try {
+      const [copy] = await out.copyPages(p.f.editable, [p.n]);
+      if (style.mode === "original") return copy;
+      const page = await p.f.doc.getPage(p.n + 1);
+      const hasText = (await page.getTextContent()).items.some((t) =>
+        t.str?.trim(),
+      );
+      if (hasText && copy.getRotation().angle === 0) {
+        const replaced = rewrite(copy, style);
+        if (replaced || ink(await draw(p, null, 100)) < 145) return copy;
+      }
+    } catch (e) {
+      console.warn("Using rendered page", e);
+    }
+  }
+  const c = await draw(
+    p,
+    item.edit,
+    p.im ? 0 : Math.min(5400, Math.max(w, h) * 3),
+  );
+  tint(c, style);
+  const im = await out.embedPng(await (await blob(c)).arrayBuffer());
+  c.width = 1;
+  const pg = out.addPage([w, h]);
+  pg.drawImage(im, { x: 0, y: 0, width: w, height: h });
+  out.removePage(out.getPageCount() - 1);
+  return pg;
+}
+async function make(items, layout, progress = false) {
+  const out = await PDFDocument.create(),
+    count = +layout.count,
+    m = (+layout.margin * 72) / 25.4;
+  for (let i = 0; i < items.length; i += count) {
+    const group = items.slice(i, i + count),
+      [a, b] = dimensions(pages[group[0].id], group[0].edit);
+    let [w, h] = layout.paper === "a4" ? [595.28, 841.89] : [a, b];
+    if (
+      layout.orientation !== "auto" &&
+      (layout.orientation === "portrait") !== w <= h
+    )
+      [w, h] = [h, w];
+    if (Math.min(w, h) <= 2 * m)
+      throw Error("Margins are too large for this sheet.");
+    let cols = 1,
+      best = 0;
+    for (let j = 1; j <= count; j++)
+      if (count % j === 0) {
+        const k = Math.min((w - 2 * m) / j / a, ((h - 2 * m) * j) / count / b);
+        if (k > best) {
+          cols = j;
+          best = k;
+        }
+      }
+    const cw = (w - 2 * m) / cols,
+      ch = ((h - 2 * m) * cols) / count;
+    const plain = count === 1 && !m && w === a && h === b;
+    const sheet = plain ? null : out.addPage([w, h]);
+    for (const [j, item] of group.entries()) {
+      if (progress) {
+        document.getElementById("task").textContent =
+          "Preparing page " + (i + j + 1) + " of " + items.length;
+        await new Promise((r) => setTimeout(r, 0));
+      }
+      const pg = await pageFor(out, item);
+      if (plain) {
+        out.addPage(pg);
+        continue;
+      }
+      if (!pg.node.Contents()) continue;
+      const { x, y, width: u, height: v } = pg.getCropBox(),
+        r = (pg.getRotation().angle + 360) % 360;
+      const [pw, ph] = r % 180 ? [v, u] : [u, v],
+        s = Math.min(cw / pw, ch / ph);
+      const matrix = {
+        0: [1, 0, 0, 1, -x, -y],
+        90: [0, -1, 1, 0, -y, u + x],
+        180: [-1, 0, 0, -1, u + x, v + y],
+        270: [0, 1, -1, 0, v + y, -x],
+      }[r];
+      const embed = await out.embedPage(
+        pg,
+        { left: x, bottom: y, right: x + u, top: y + v },
+        matrix,
+      );
+      sheet.drawPage(embed, {
+        x: m + (j % cols) * cw + (cw - pw * s) / 2,
+        y: h - m - (Math.floor(j / cols) + 1) * ch + (ch - ph * s) / 2,
+        xScale: s,
+        yScale: s,
+      });
+    }
+  }
+  return out.save();
+}
+async function render(data, index = 0, size = 1400) {
+  const doc = await pdf(data);
+  try {
+    return await draw(
+      { f: { doc }, n: index, ...(await sizeOf(doc, index)) },
+      null,
+      size,
+    );
+  } finally {
+    await doc.loadingTask.destroy();
+  }
+}
+async function sizeOf(doc, i) {
+  const v = (await doc.getPage(i + 1)).getViewport({ scale: 1 });
+  return { w: v.width, h: v.height };
+}
+export async function savedPage(data, i) {
+  return (await render(data, i, 1750)).toDataURL();
+}
+const zip = (files) =>
+  new Response(zipSync(files, { level: 0 }), {
+    headers: { "Content-Type": "application/zip" },
+  });
+const safe = (name) => name.replace(/[\\/:*?"<>|]/g, "_").slice(0, 140);
+export async function request(path, body) {
+  const action = path.split("/").pop();
+  if (!["preview", "sheet", "export", "separate"].includes(action))
+    return Response.json(await add(body));
+  const { layout, format, save, autosave } = body;
+  if (action === "preview") {
+    const item = { ...body, id: body.page },
+      p = pages[item.id],
+      size = body.zoom > 125 ? 2200 : 1200;
+    const a = await draw(p, item.edit, size);
+    const b = await render(
+      await make([item], { count: 1, margin: 0, orientation: "auto" }),
+      0,
+      size,
+    );
+    const start = ink(a);
+    return Response.json({
+      images: [a, b].map((c) => c.toDataURL().split(",")[1]),
+      saving: start > 0.001 ? Math.round(100 * (1 - ink(b) / start)) : null,
+      flat:
+        !!p.im ||
+        !(await (await p.f.doc.getPage(p.n + 1)).getTextContent()).items.some(
+          (x) => x.str?.trim(),
+        ),
+    });
+  }
+  if (action === "sheet")
+    return new Response(
+      await blob(
+        await render(
+          await make(body.pages, layout),
+          0,
+          body.zoom > 125 ? 2500 : 1500,
+        ),
+      ),
+    );
+  const files = {},
+    groups = new Map();
+  for (const p of body.pages) {
+    const i = pages[p.id].f.index,
+      k = action === "separate" && !body.combine.includes(i) ? i : -1;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(p);
+  }
+  let result,
+    saved = false,
+    failed = false;
+  for (const [k, list] of groups) {
+    const data = await make(list, layout, true),
+      n = Math.ceil(list.length / +layout.count);
+    const name =
+      save?.name ||
+      (list.every((x) => pages[x.id].f === pages[list[0].id].f)
+        ? pages[list[0].id].f.file.name.replace(/\.[^.]+$/, "")
+        : "Combined");
+    if (["png", "jpg"].includes(format)) {
+      for (let i = 0; i < n; i++) {
+        const p = list[i],
+          src = pages[p.id],
+          size =
+            +layout.count === 1 && layout.paper === "original" && src.im
+              ? Math.max(...dimensions(src, p.edit)) / 0.75
+              : 3200;
+        const image = await blob(
+          await render(data, i, size),
+          format === "png" ? "image/png" : "image/jpeg",
+        );
+        if (n === 1) return new Response(image);
+        files[i + 1 + "." + format] = new Uint8Array(await image.arrayBuffer());
+      }
+      return zip(files);
+    }
+    if (save || autosave) {
+      try {
+        const library = await import("./storage.js");
+        const indices = [...new Set(list.map((i) => pages[i.id].f.index))];
+        const originals = indices.map((i) => sources[i].file);
+        const settings = {
+          layout,
+          pages: list.map((x) => ({
+            ...x,
+            id:
+              indices
+                .slice(0, indices.indexOf(pages[x.id].f.index))
+                .reduce((s, i) => s + meta.files[i].n, 0) + pages[x.id].n,
+          })),
+        };
+        const first = await render(data, 0, 300);
+        let before = 0,
+          after = 0;
+        for (let i = 0; i < list.length; i += Math.ceil(list.length / 5)) {
+          const item = list[i],
+            a = await draw(pages[item.id], item.edit, 180);
+          before += ink(a);
+          after += ink(
+            await render(
+              await make([item], { count: 1, orientation: "auto", margin: 0 }),
+              0,
+              180,
+            ),
+          );
+        }
+        await library.storeDoc(
+          {
+            name,
+            pages: n,
+            folder: save?.folder || "",
+            saving: before ? Math.round(100 * (1 - after / before)) : null,
+            thumb: first.toDataURL(),
+          },
+          data,
+          originals,
+          settings,
+          save?.retain,
+        );
+        saved = true;
+      } catch (e) {
+        if (save) throw e;
+        failed = true;
+      }
+    }
+    if (action === "separate")
+      files[Object.keys(files).length + 1 + " - " + safe(name) + ".pdf"] = data;
+    else
+      result = new Response(data, {
+        headers: { "Content-Type": "application/pdf" },
+      });
+  }
+  result ??= zip(files);
+  if (saved && !failed) result.headers.set("X-Ink-Saved", "1");
+  if (failed) result.headers.set("X-Ink-Failed", "1");
+  return result;
+}

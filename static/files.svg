@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="270" height="137" viewBox="0 0 270 137">
+<defs>
+ <linearGradient id="paper" x2=".3" y2="1"><stop stop-color="white"/><stop offset="1" stop-color="#edf3ff"/></linearGradient>
+ <linearGradient id="blue" x2=".4" y2="1"><stop stop-color="#699eff"/><stop offset="1" stop-color="#2358ec"/></linearGradient>
+ <linearGradient id="orange" x2="0" y2="1"><stop stop-color="#ff9a47"/><stop offset="1" stop-color="#f55921"/></linearGradient>
+ <linearGradient id="red" x2="0" y2="1"><stop stop-color="#ff7776"/><stop offset="1" stop-color="#eb3947"/></linearGradient>
+ <filter id="shadow" x="-50%" y="-40%" width="200%" height="210%"><feDropShadow dy="6" stdDeviation="5" flood-color="#183f98" flood-opacity=".19"/></filter>
+ <path id="sheet" d="M0 9Q0 0 9 0H48L68 20V78Q68 87 59 87H9Q0 87 0 78Z"/>
+ <path id="star" d="M0 -7Q1 -1 7 0Q1 1 0 7Q-1 1 -7 0Q-1 -1 0 -7" fill="#79a6ff"/>
+</defs>
+<g stroke="#b4ceff" stroke-width="1.6" fill="none" stroke-dasharray="3 4"><path d="M51 94C-14 87 23 42 62 62M209 87C272 106 260 43 228 51"/></g>
+<use href="#star" x="37" y="32"/><use href="#star" x="221" y="20"/><use href="#star" x="234" y="112"/>
+<g fill="#a2c4ff"><circle cx="20" cy="103" r="3"/><circle cx="85" cy="11" r="2.5"/><circle cx="255" cy="38" r="2.5"/></g>
+<g font-family="Arial,sans-serif" font-weight="bold" font-size="15" fill="white" filter="url(#shadow)">
+<g transform="translate(46 29) rotate(-14 34 44)"><use href="#sheet" fill="url(#paper)" stroke="#f6c9ac"/><path d="M48 0V13Q48 20 55 20H68" fill="#ffd1ac"/><path d="M12 19h24M12 27h30M12 72h34" stroke="#ffbe90" stroke-width="4" stroke-linecap="round"/><rect x="-6" y="37" width="54" height="26" rx="5" fill="url(#orange)"/><text x="6" y="55">PPT</text></g>
+<g transform="translate(156 29) rotate(14 34 44)"><use href="#sheet" fill="url(#paper)" stroke="#fac3c9"/><path d="M48 0V13Q48 20 55 20H68" fill="#ffb9bb"/><path d="M18 19h20M15 27h36M18 72h36" stroke="#ffb4b8" stroke-width="4" stroke-linecap="round"/><rect x="20" y="37" width="54" height="26" rx="5" fill="url(#red)"/><text x="32" y="55">PDF</text></g>
+</g>
+<g transform="translate(94 9) scale(1.2)" filter="url(#shadow)"><use href="#sheet" fill="url(#blue)" stroke="#306bf0"/><path d="M48 0V13Q48 20 55 20H68" fill="#bad6ff"/><g fill="white"><rect x="12" y="27" width="44" height="30" rx="3"/><path d="M32 57h4v7h-4z"/><rect x="23" y="63" width="22" height="3.5" rx="1.75"/></g><path d="M32 42V32a10 10 0 1 0 10 10Z" fill="#3973f8"/><path d="M34 31v9h9a9 9 0 0 0-9-9" fill="#8bbaff"/></g></svg>
