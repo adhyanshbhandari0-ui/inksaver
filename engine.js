@@ -1,4 +1,4 @@
-import { classNotes } from "./notes.js?v=fast2";
+import { classNotes } from "./notes.js?v=frame1";
 import {
   PDFDocument,
   PDFName,
@@ -176,7 +176,7 @@ function ink(c) {
 // Build a small coverage map. Writing has paper between strokes, whereas
 // pictures and filled shapes cover most of a neighbourhood. Grow only from
 // dense interiors so fine lines next to a photograph retain their color.
-function artworkMask(c, base) {
+function artworkMask(c, base, framed) {
   const scale = Math.min(1, 800 / Math.max(c.width, c.height));
   const probe = canvas(c.width * scale, c.height * scale);
   const { width: w, height: h } = probe;
@@ -218,11 +218,13 @@ function artworkMask(c, base) {
       : 0;
   });
   const radius = Math.max(3, Math.round(Math.min(w, h) / 65));
+  // Dense bold type inside a white inset leaves less paper visible.
+  const minCoverage = framed ? 0.58 : 0.81;
   const core = new Uint8Array(w * h);
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++)
       core[y * w + x] =
-        coverage(x, y, radius) > 0.81 && coverage(x, y, 2 * radius) > 0.56
+        coverage(x, y, radius) > minCoverage && coverage(x, y, 2 * radius) > 0.56
           ? 1
           : 0;
   integral((i) => core[i]);
@@ -265,14 +267,42 @@ function tint(c, { mode, bg, fg }) {
     if (v > 220) light++;
     hist[(d[i] >> 4) * 256 + (d[i + 1] >> 4) * 16 + (d[i + 2] >> 4)]++;
   }
-  const peak = hist.indexOf(Math.max(...hist)),
-    common = hist[peak] > (d.length / 16) * 0.18;
-  const board = common && dark > (d.length / 16) * 0.34,
+  // A white inset can outnumber the surrounding blackboard. In that
+  // case use the frame color, so the artwork mask protects the inset.
+  let peak = hist.indexOf(Math.max(...hist));
+  const samples = d.length / 16;
+  let framed = false;
+  if (light > samples * 0.18 && dark > samples * 0.1) {
+    const edge = new Uint32Array(4096);
+    let n = 0;
+    const { width: w, height: h } = c;
+    function sample(x, y) {
+      const i = (y * w + x) * 4;
+      n++;
+      if (Math.max(d[i], d[i + 1], d[i + 2]) < 80)
+        edge[(d[i] >> 4) * 256 + (d[i + 1] >> 4) * 16 + (d[i + 2] >> 4)]++;
+    }
+    for (let x = 0; x < w; x++) {
+      sample(x, 0);
+      sample(x, h - 1);
+    }
+    for (let y = 0; y < h; y++) {
+      sample(0, y);
+      sample(w - 1, y);
+    }
+    const border = edge.indexOf(Math.max(...edge));
+    if (edge[border] > n * 0.5 && hist[border] > samples * 0.09) {
+      peak = border;
+      framed = true;
+    }
+  }
+  const common = hist[peak] > (d.length / 16) * 0.18;
+  const board = framed || (common && dark > samples * 0.34),
     paper = common && light > (d.length / 16) * 0.5;
   const base = [(peak >> 8) * 16, ((peak >> 4) & 15) * 16, (peak & 15) * 16];
   if (!board && !paper && !["eco", "gray"].includes(mode)) return;
   const protection =
-    mode === "custom" || mode === "max" ? artworkMask(c, base) : null;
+    mode === "custom" || mode === "max" ? artworkMask(c, base, framed) : null;
   const back = rgb(bg),
     front = rgb(fg);
   for (let i = 0; i < d.length; i += 4) {
@@ -816,7 +846,7 @@ export async function request(path, body) {
     }
     if (save || autosave) {
       try {
-        const library = await import("./storage.js?v=fast2");
+        const library = await import("./storage.js?v=frame1");
         const indices = [...new Set(list.map((i) => pages[i.id].f.index))];
         const originals = indices.map((i) => sources[i].file);
         const settings = {
