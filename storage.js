@@ -42,6 +42,7 @@ async function unseal(key, obj, id) {
 }
 async function account() {
   const result = { enabled: true, cloud: false, google: false, user: null };
+  if (!session) result.empty = (await access((store) => store.count())) === 0;
   if (session) {
     const { email, info } = session;
     const { usage, quota } = await navigator.storage.estimate();
@@ -87,9 +88,9 @@ async function login({ email, password }, create) {
   email = email.trim().toLowerCase();
   const record = await get(email);
   if (create && record)
-    throw Error("This browser already has an account for that email.");
+    throw Error("A library already exists for this email here. Choose Unlock existing library below.");
   if (!create && !record)
-    throw Error("No local account found. Check the email and browser.");
+    throw Error("No library for this email in this browser profile. Check your original browser or choose Create a local library below.");
   if (password.length < 10) throw Error("Use at least 10 characters.");
   const salt = record?.salt || random(16);
   const secret = await crypto.subtle.importKey(
@@ -202,7 +203,7 @@ export async function request(path, data = {}) {
     case "pdf":
       return raw(id);
     case "edit": {
-      const engine = await import("./engine.js?v=frame1");
+      const engine = await import("./engine.js?v=library1");
       engine.close();
       let result;
       if (d.files)

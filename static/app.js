@@ -40,7 +40,7 @@ function error(msg) {
   errorTimer = setTimeout(() => ($("error").hidden = true), 6500);
 }
 async function post(path, body) {
-  return (await import("../engine.js?v=frame1")).request(path, body);
+  return (await import("../engine.js?v=library1")).request(path, body);
 }
 async function working(text, fn) {
   $("error").hidden = true;
@@ -59,7 +59,7 @@ function closeJob() {
   sheetCache.clear();
   serial++;
   clearTimeout(timer);
-  if (job) import("../engine.js?v=frame1").then((m) => m.close());
+  if (job) import("../engine.js?v=library1").then((m) => m.close());
   job = null;
 }
 window.addEventListener("pagehide", closeJob);
@@ -413,7 +413,7 @@ function thumbnails() {
     if (thumb.dataset.source !== source) {
       thumb.dataset.source = source;
       thumb.job = () =>
-        import("../engine.js?v=frame1")
+        import("../engine.js?v=library1")
           .then((m) => m.thumb(id, edit))
           .then((src) => {
             if (thumb.dataset.source === source) thumb.src = src;
@@ -1264,7 +1264,7 @@ button("editPhoto", () => {
       error("Could not open this image. Please try again.");
     }
   };
-  import("../engine.js?v=frame1")
+  import("../engine.js?v=library1")
     .then((m) => m.thumb(p.id, null, true))
     .then((src) => (image.src = src))
     .catch(image.onerror);

@@ -41,7 +41,7 @@ const bytes = (n) =>
       ? (n / 1024).toFixed(1) + " KB"
       : n + " B";
 async function libraryRequest(path, data) {
-  return (await import("../storage.js?v=frame1")).request(path, data);
+  return (await import("../storage.js?v=library1")).request(path, data);
 }
 function notifySaved(message) {
   const toast = el("div", "toast", message);
@@ -51,8 +51,8 @@ function notifySaved(message) {
 }
 function displayAccount() {
   const user = accountState.user;
-  $("accountName").textContent = user ? user.email : "Sign in";
-  $("account").title = user?.email || "Sign in";
+  $("accountName").textContent = user ? user.email : accountState.empty ? "Set up library" : "Sign in";
+  $("account").title = $("accountName").textContent;
   $("autoNote").hidden = !user?.autosave;
   if (accountState.cloud)
     document.querySelector(".privacy").textContent =
@@ -74,6 +74,8 @@ async function refreshAccount() {
     accountState = await libraryRequest("me");
     displayAccount();
   } catch (e) {
+    accountState = { enabled: false, user: null };
+    displayAccount();
     error(e.message);
   }
 }
@@ -106,15 +108,18 @@ function authView(create) {
   $("loginTitle").textContent = create
     ? "Create a local library"
     : "Unlock your local library";
-  $("loginSubmit").textContent = create ? "Create account" : "Sign in";
+  $("loginSubmit").textContent = create ? "Create library" : "Unlock library";
   $("swapLogin").textContent = create
-    ? "Already registered? Sign in"
+    ? "Unlock existing library"
     : "Create a local library";
   $("password").autocomplete = create ? "new-password" : "current-password";
   $("loginError").textContent = "";
   $("loginNote").textContent = accountState.cloud
     ? "Save and reopen documents across devices."
-    : "Your library is stored in this browser. Choose a unique local passphrase. It cannot be reset. Clearing site data deletes this library.";
+    : create
+      ? (accountState.empty ? "No library found in this browser profile. " : "") +
+        "Choose a new passphrase for this browser only. It cannot be reset. Clearing site data deletes your library. Files from the Mac app stay separate."
+      : "Use the email and passphrase you chose in this browser profile. If you saved files in the Mac app, open that app to access them.";
 }
 async function requireLogin(after) {
   await refreshAccount();
@@ -122,7 +127,7 @@ async function requireLogin(after) {
   if (!accountState.enabled)
     return error("Enable browser storage to use the library.");
   pendingLogin = after;
-  authView(false);
+  authView(accountState.empty === true);
   $("password").value = "";
   $("loginDialog").showModal();
 }
@@ -134,7 +139,11 @@ function signedIn() {
   pendingLogin = null;
   if (next) next();
 }
-button("swapLogin", () => authView(!signingUp));
+button("swapLogin", () => {
+  $("password").value = "";
+  authView(!signingUp);
+  $("password").focus();
+});
 $("credentials").onsubmit = async (e) => {
   e.preventDefault();
   $("loginSubmit").disabled = true;
@@ -308,7 +317,7 @@ const savedObserver = new IntersectionObserver(
 );
 async function previewSaved(d) {
   const data = await libraryRequest("item/" + d.id + "/pdf");
-  const engine = await import("../engine.js?v=frame1");
+  const engine = await import("../engine.js?v=library1");
   $("pdfName").textContent = d.name;
   $("pdfPages").replaceChildren(
     ...Array.from({ length: d.pages }, (_, i) => {
@@ -647,7 +656,7 @@ new MutationObserver(highlight).observe($("editor"), {
 window.addEventListener("focus", () => refreshAccount());
 button("backup", () =>
   working("Encrypting backup…", async () => {
-    const storage = await import("../storage.js?v=frame1"),
+    const storage = await import("../storage.js?v=library1"),
       a = el("a");
     a.download =
       "InkSaver-" + new Date().toISOString().slice(0, 10) + ".inksave";
@@ -666,7 +675,7 @@ $("backupFile").onchange = () => {
     const passphrase = $("restorePassphrase").value;
     $("restoreDialog").close();
     working("Verifying backup…", async () => {
-      await (await import("../storage.js?v=frame1")).restore(file, passphrase);
+      await (await import("../storage.js?v=library1")).restore(file, passphrase);
       await refreshAccount();
       navigateLibrary("Settings");
       notifySaved("Library restored");
