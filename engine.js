@@ -1,4 +1,4 @@
-import { classNotes } from "./notes.js?v=fast1";
+import { classNotes } from "./notes.js?v=fast2";
 import {
   PDFDocument,
   PDFName,
@@ -752,7 +752,7 @@ export async function request(path, body) {
       size = body.zoom > 125 ? 2200 : 1200;
     const a = await draw(p, item.edit, size);
     let b;
-    if (direct[j]) {
+    if (await canPreviewDirectly(item)) {
       b = canvas(a.width, a.height);
       b.getContext("2d", { willReadFrequently: true }).drawImage(a, 0, 0);
       tint(b, item.style);
@@ -816,7 +816,7 @@ export async function request(path, body) {
     }
     if (save || autosave) {
       try {
-        const library = await import("./storage.js?v=fast1");
+        const library = await import("./storage.js?v=fast2");
         const indices = [...new Set(list.map((i) => pages[i.id].f.index))];
         const originals = indices.map((i) => sources[i].file);
         const settings = {

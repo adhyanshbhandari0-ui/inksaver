@@ -41,7 +41,7 @@ const bytes = (n) =>
       ? (n / 1024).toFixed(1) + " KB"
       : n + " B";
 async function libraryRequest(path, data) {
-  return (await import("../storage.js?v=fast1")).request(path, data);
+  return (await import("../storage.js?v=fast2")).request(path, data);
 }
 function notifySaved(message) {
   const toast = el("div", "toast", message);
@@ -308,7 +308,7 @@ const savedObserver = new IntersectionObserver(
 );
 async function previewSaved(d) {
   const data = await libraryRequest("item/" + d.id + "/pdf");
-  const engine = await import("../engine.js?v=fast1");
+  const engine = await import("../engine.js?v=fast2");
   $("pdfName").textContent = d.name;
   $("pdfPages").replaceChildren(
     ...Array.from({ length: d.pages }, (_, i) => {
@@ -647,7 +647,7 @@ new MutationObserver(highlight).observe($("editor"), {
 window.addEventListener("focus", () => refreshAccount());
 button("backup", () =>
   working("Encrypting backup…", async () => {
-    const storage = await import("../storage.js?v=fast1"),
+    const storage = await import("../storage.js?v=fast2"),
       a = el("a");
     a.download =
       "InkSaver-" + new Date().toISOString().slice(0, 10) + ".inksave";
@@ -666,7 +666,7 @@ $("backupFile").onchange = () => {
     const passphrase = $("restorePassphrase").value;
     $("restoreDialog").close();
     working("Verifying backup…", async () => {
-      await (await import("../storage.js?v=fast1")).restore(file, passphrase);
+      await (await import("../storage.js?v=fast2")).restore(file, passphrase);
       await refreshAccount();
       navigateLibrary("Settings");
       notifySaved("Library restored");
