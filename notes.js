@@ -44,16 +44,20 @@ function protection(canvas) {
         sum[u * stride + a];
       density[y * w + x] = ((255 * n) / ((b - a) * (v - u)) - 155) * 5;
     }
+  // A 9x9 maximum is exactly two one-dimensional passes.
+  const horizontal = new Uint8Array(w * h);
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
       let max = 0;
-      for (
-        let j = Math.max(0, y - 4);
-        j <= Math.min(h - 1, y + 4) && max < 255;
-        j++
-      )
-        for (let i = Math.max(0, x - 4); i <= Math.min(w - 1, x + 4); i++)
-          max = Math.max(max, density[j * w + i]);
+      for (let i = Math.max(0, x - 4); i <= Math.min(w - 1, x + 4); i++)
+        max = Math.max(max, density[y * w + i]);
+      horizontal[y * w + x] = max;
+    }
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      let max = 0;
+      for (let j = Math.max(0, y - 4); j <= Math.min(h - 1, y + 4); j++)
+        max = Math.max(max, horizontal[j * w + x]);
       d[4 * (y * w + x)] = max;
     }
   ctx.putImageData(mask, 0, 0);
@@ -81,4 +85,5 @@ export function classNotes(canvas) {
     for (let k = i; k < i + 3; k++) d[k] = a * d[k] + (1 - a) * curve[d[k]];
   }
   ctx.putImageData(image, 0, 0);
+  return image;
 }

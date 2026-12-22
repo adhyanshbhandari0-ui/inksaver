@@ -40,7 +40,7 @@ function error(msg) {
   errorTimer = setTimeout(() => ($("error").hidden = true), 6500);
 }
 async function post(path, body) {
-  return (await import("../engine.js?v=notes1")).request(path, body);
+  return (await import("../engine.js?v=fast1")).request(path, body);
 }
 async function working(text, fn) {
   $("error").hidden = true;
@@ -56,7 +56,10 @@ async function working(text, fn) {
 }
 $("busy").oncancel = (e) => e.preventDefault();
 function closeJob() {
-  if (job) import("../engine.js?v=notes1").then((m) => m.close());
+  sheetCache.clear();
+  serial++;
+  clearTimeout(timer);
+  if (job) import("../engine.js?v=fast1").then((m) => m.close());
   job = null;
 }
 window.addEventListener("pagehide", closeJob);
@@ -410,7 +413,7 @@ function thumbnails() {
     if (thumb.dataset.source !== source) {
       thumb.dataset.source = source;
       thumb.job = () =>
-        import("../engine.js?v=notes1")
+        import("../engine.js?v=fast1")
           .then((m) => m.thumb(id, edit))
           .then((src) => {
             if (thumb.dataset.source === source) thumb.src = src;
@@ -578,6 +581,25 @@ button("sheetToggle", () => {
   sheetMode = !sheetMode;
   preview();
 });
+const sheetCache = new Map();
+async function printPreview(pages, id) {
+  const body = { pages, layout: state.layout, zoom };
+  const key = JSON.stringify([job.id, pages, state.layout, zoom > 125]);
+  if (sheetCache.has(key)) return sheetCache.get(key);
+  body.cancelled = () => id !== serial;
+  const image = await (await post(url("sheet"), body)).blob();
+  if (id === serial) {
+    sheetCache.set(key, image);
+    let bytes = 0;
+    for (const file of sheetCache.values()) bytes += file.size;
+    while (bytes > 12 * 1024 * 1024 || sheetCache.size > 8) {
+      const first = sheetCache.keys().next().value;
+      bytes -= sheetCache.get(first).size;
+      sheetCache.delete(first);
+    }
+  }
+  return image;
+}
 function preview() {
   const id = ++serial,
     i = state.pages.indexOf(page()),
@@ -609,9 +631,7 @@ function preview() {
     clearTimeout(timer);
     timer = setTimeout(async () => {
       try {
-        const blob = await (
-          await post(url("sheet"), { pages, layout: state.layout, zoom })
-        ).blob();
+        const blob = await printPreview(pages, id);
         if (id !== serial) return;
         if (sheetURL) URL.revokeObjectURL(sheetURL);
         sheetURL = URL.createObjectURL(blob);
@@ -630,7 +650,7 @@ function preview() {
           error(e.message);
         }
       }
-    }, 120);
+    }, 35);
     return;
   }
   $("prev").disabled = !i;
@@ -677,7 +697,7 @@ function preview() {
         error(e.message);
       }
     }
-  }, 120);
+  }, 35);
 }
 for (const [k, name] of [
   ["bg", "Background"],
@@ -1244,7 +1264,7 @@ button("editPhoto", () => {
       error("Could not open this image. Please try again.");
     }
   };
-  import("../engine.js?v=notes1")
+  import("../engine.js?v=fast1")
     .then((m) => m.thumb(p.id, null, true))
     .then((src) => (image.src = src))
     .catch(image.onerror);

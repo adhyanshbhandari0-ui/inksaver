@@ -1,4 +1,4 @@
-import { classNotes } from "./notes.js";
+import { classNotes } from "./notes.js?v=fast1";
 import {
   PDFDocument,
   PDFName,
@@ -49,6 +49,8 @@ let meta;
 export function close() {
   for (const f of sources) f.doc?.loadingTask.destroy();
   pages.length = sources.length = 0;
+  rasters.clear();
+  used = 0;
   meta = null;
 }
 async function images(file, ext) {
@@ -314,6 +316,7 @@ function tint(c, { mode, bg, fg }) {
     }
   }
   ctx.putImageData(frame, 0, 0);
+  return frame;
 }
 // Tokenize content streams without interpreting literal strings as drawing commands.
 function rewrite(pg, style) {
@@ -420,19 +423,96 @@ function rewrite(pg, style) {
   );
   return changed;
 }
+// Cache compressed pixels only for this editing session. Page IDs are stable
+// across reorders. Layout changes do not change individual slide pixels.
+const cacheLimit = (navigator.deviceMemory <= 4 ? 24 : 64) * 1024 * 1024;
+const rasters = new Map();
+let used = 0;
+function cacheKey(item) {
+  return JSON.stringify([item.id, item.style, item.edit]);
+}
+function remember(key, image) {
+  const size = image.bytes.length;
+  if (size > cacheLimit || rasters.has(key)) return;
+  while (used + size > cacheLimit) {
+    const oldest = rasters.keys().next().value;
+    used -= rasters.get(oldest).bytes.length;
+    rasters.delete(oldest);
+  }
+  used += size;
+  rasters.set(key, image);
+}
+async function encode(c, frame) {
+  const { width, height } = c;
+  // The canvas is painted on opaque white. Encode RGB directly in the PDF's
+  // native Flate format, avoiding a PNG encode, decode and second compression.
+  if (typeof CompressionStream === "function") {
+    const data = (frame || c.getContext("2d").getImageData(0, 0, width, height))
+      .data;
+    for (let i = 0, j = 0; i < data.length; i += 4) {
+      data[j++] = data[i];
+      data[j++] = data[i + 1];
+      data[j++] = data[i + 2];
+    }
+    c.width = 1;
+    const input = new Blob([data.subarray(0, width * height * 3)]);
+    const stream = input.stream().pipeThrough(new CompressionStream("deflate"));
+    return {
+      width,
+      height,
+      bytes: new Uint8Array(await new Response(stream).arrayBuffer()),
+    };
+  }
+  const bytes = new Uint8Array(await (await blob(c)).arrayBuffer());
+  c.width = 1;
+  return { width, height, bytes, png: true };
+}
+async function rasterPage(out, w, h, image) {
+  const pg = out.addPage([w, h]);
+  out.removePage(out.getPageCount() - 1);
+  if (image.png) {
+    pg.drawImage(await out.embedPng(image.bytes), {
+      x: 0,
+      y: 0,
+      width: w,
+      height: h,
+    });
+  } else {
+    const ctx = out.context;
+    const ref = ctx.register(
+      ctx.stream(image.bytes, {
+        Type: "XObject",
+        Subtype: "Image",
+        Width: image.width,
+        Height: image.height,
+        ColorSpace: "DeviceRGB",
+        BitsPerComponent: 8,
+        Filter: "FlateDecode",
+      }),
+    );
+    const name = pg.node.newXObject("Image", ref);
+    pg.node.addContentStream(
+      ctx.register(
+        ctx.stream("q " + w + " 0 0 " + h + " 0 0 cm " + name + " Do Q\n"),
+      ),
+    );
+  }
+  return pg;
+}
+
 async function pageFor(out, item) {
   const p = pages[item.id],
     style = item.style,
     [w, h] = dimensions(p, item.edit);
+  const key = cacheKey(item),
+    cached = rasters.get(key);
+  if (cached) return rasterPage(out, w, h, cached);
   let sourceSize = 0;
   if (p.f.editable && !["gray", "eco"].includes(style.mode)) {
     try {
       if (style.mode === "original")
         return (await out.copyPages(p.f.editable, [p.n]))[0];
-      const page = await p.f.doc.getPage(p.n + 1);
-      const hasText = (await page.getTextContent()).items.some((t) =>
-        t.str?.trim(),
-      );
+      const hasText = !(await flatPage(p));
       const src = p.f.editable.getPage(p.n);
       if (style.mode === "notes" && !hasText) {
         // Avoid upsampling a single slide-sized scan before printing.
@@ -461,50 +541,152 @@ async function pageFor(out, item) {
     item.edit,
     p.im ? 0 : Math.min(5400, sourceSize || Math.max(w, h) * 3),
   );
-  tint(c, style);
-  const im = await out.embedPng(await (await blob(c)).arrayBuffer());
-  c.width = 1;
-  const pg = out.addPage([w, h]);
-  pg.drawImage(im, { x: 0, y: 0, width: w, height: h });
-  out.removePage(out.getPageCount() - 1);
-  return pg;
+  const pixels = tint(c, style);
+  const image = await encode(c, pixels);
+  if (pages[item.id] === p) remember(key, image);
+  return rasterPage(out, w, h, image);
+}
+function sheetGrid(first, layout) {
+  const count = +layout.count,
+    m = (+layout.margin * 72) / 25.4;
+  const [a, b] = dimensions(pages[first.id], first.edit);
+  let [w, h] = layout.paper === "a4" ? [595.28, 841.89] : [a, b];
+  if (
+    layout.orientation !== "auto" &&
+    (layout.orientation === "portrait") !== w <= h
+  )
+    [w, h] = [h, w];
+  if (Math.min(w, h) <= 2 * m)
+    throw Error("Margins are too large for this sheet.");
+  let cols = 1,
+    best = 0;
+  for (let j = 1; j <= count; j++)
+    if (count % j === 0) {
+      const k = Math.min((w - 2 * m) / j / a, ((h - 2 * m) * j) / count / b);
+      if (k > best) {
+        cols = j;
+        best = k;
+      }
+    }
+  const cw = (w - 2 * m) / cols,
+    ch = ((h - 2 * m) * cols) / count;
+  const plain = count === 1 && !m && w === a && h === b;
+
+  return { w, h, cw, ch, cols, plain, m };
+}
+async function flatPage(p) {
+  if (p.im) return true;
+  if (!p.flat)
+    p.flat = p.f.doc
+      .getPage(p.n + 1)
+      .then((pg) => pg.getTextContent())
+      .then((data) => !data.items.some((t) => t.str?.trim()));
+  return p.flat;
+}
+async function canPreviewDirectly(item) {
+  return (
+    item.style.mode === "original" ||
+    ["eco", "gray"].includes(item.style.mode) ||
+    flatPage(pages[item.id])
+  );
+}
+// Render just the visible sheet. Use the same grid and tint as the PDF.
+// Editable text still uses the PDF rewrite path to respect embedded fonts.
+async function sheetPreview(items, layout, size, cancelled) {
+  const { w, h, cw, ch, cols, m } = sheetGrid(items[0], layout);
+  const scale = size / Math.max(w, h);
+  const sheet = canvas(w * scale, h * scale),
+    ctx = sheet.getContext("2d");
+  ctx.fillStyle = "white";
+  ctx.fillRect(0, 0, sheet.width, sheet.height);
+  ctx.imageSmoothingQuality = "high";
+  const direct = await Promise.all(items.map(canPreviewDirectly));
+  const editable = items.filter((_, i) => !direct[i]);
+  if (cancelled?.()) throw new DOMException("Preview superseded", "AbortError");
+  // Share one PDF.js worker for all editable pages on the sheet.
+  const vectors = editable.length
+    ? await pdf(
+        await make(editable, { count: 1, margin: 0, orientation: "auto" }),
+      )
+    : null;
+  let vectorIndex = 0;
+  try {
+    for (const [j, item] of items.entries()) {
+      if (cancelled?.())
+        throw new DOMException("Preview superseded", "AbortError");
+      const p = pages[item.id],
+        [u, v] = dimensions(p, item.edit);
+      const fit = Math.min(cw / u, ch / v);
+      const width = u * fit,
+        height = v * fit;
+      const target = Math.max(960, Math.ceil(Math.max(width, height) * scale));
+      let c;
+      if (direct[j]) {
+        c = await draw(p, item.edit, target);
+        if (cancelled?.()) {
+          c.width = 1;
+          throw new DOMException("Preview superseded", "AbortError");
+        }
+        tint(c, item.style);
+      } else {
+        c = await draw(
+          { f: { doc: vectors }, n: vectorIndex++, w: u, h: v },
+          null,
+          target,
+        );
+      }
+      ctx.drawImage(
+        c,
+        (m + (j % cols) * cw + (cw - width) / 2) * scale,
+        (m + Math.floor(j / cols) * ch + (ch - height) / 2) * scale,
+        width * scale,
+        height * scale,
+      );
+      c.width = 1;
+    }
+  } finally {
+    if (vectors) await vectors.loadingTask.destroy();
+  }
+  const image = await blob(sheet);
+  sheet.width = 1;
+  return image;
 }
 async function make(items, layout, progress = false) {
   const out = await PDFDocument.create(),
     count = +layout.count,
     m = (+layout.margin * 72) / 25.4;
+  // Allow rendering the next slide while the browser compresses this one.
+  // Await in document order and avoid starting parallel large image jobs.
+  let ahead = null,
+    lastYield = 0;
   for (let i = 0; i < items.length; i += count) {
-    const group = items.slice(i, i + count),
-      [a, b] = dimensions(pages[group[0].id], group[0].edit);
-    let [w, h] = layout.paper === "a4" ? [595.28, 841.89] : [a, b];
-    if (
-      layout.orientation !== "auto" &&
-      (layout.orientation === "portrait") !== w <= h
-    )
-      [w, h] = [h, w];
-    if (Math.min(w, h) <= 2 * m)
-      throw Error("Margins are too large for this sheet.");
-    let cols = 1,
-      best = 0;
-    for (let j = 1; j <= count; j++)
-      if (count % j === 0) {
-        const k = Math.min((w - 2 * m) / j / a, ((h - 2 * m) * j) / count / b);
-        if (k > best) {
-          cols = j;
-          best = k;
-        }
-      }
-    const cw = (w - 2 * m) / cols,
-      ch = ((h - 2 * m) * cols) / count;
-    const plain = count === 1 && !m && w === a && h === b;
+    const group = items.slice(i, i + count);
+    const { w, h, cw, ch, cols, plain } = sheetGrid(group[0], layout);
     const sheet = plain ? null : out.addPage([w, h]);
     for (const [j, item] of group.entries()) {
       if (progress) {
         document.getElementById("task").textContent =
           "Preparing page " + (i + j + 1) + " of " + items.length;
-        await new Promise((r) => setTimeout(r, 0));
+        if (performance.now() - lastYield > 60) {
+          await new Promise((r) => setTimeout(r, 0));
+          lastYield = performance.now();
+        }
       }
-      const pg = await pageFor(out, item);
+      const pending = ahead || pageFor(out, item);
+      const next = items[i + j + 1];
+      ahead = null;
+      if (
+        next &&
+        progress &&
+        !pages[next.id].im &&
+        !pages[item.id].im &&
+        (navigator.deviceMemory ?? 4) >= 4 &&
+        Math.max(pages[next.id].w, pages[next.id].h) <= 1440
+      ) {
+        ahead = pageFor(out, next);
+        ahead.catch(() => {}); // handled on the next iteration, even if it finishes first
+      }
+      const pg = await pending;
       if (plain) {
         out.addPage(pg);
         continue;
@@ -569,30 +751,31 @@ export async function request(path, body) {
       p = pages[item.id],
       size = body.zoom > 125 ? 2200 : 1200;
     const a = await draw(p, item.edit, size);
-    const b = await render(
-      await make([item], { count: 1, margin: 0, orientation: "auto" }),
-      0,
-      size,
-    );
+    let b;
+    if (direct[j]) {
+      b = canvas(a.width, a.height);
+      b.getContext("2d", { willReadFrequently: true }).drawImage(a, 0, 0);
+      tint(b, item.style);
+    } else
+      b = await render(
+        await make([item], { count: 1, margin: 0, orientation: "auto" }),
+        0,
+        size,
+      );
     const start = ink(a);
     return Response.json({
       images: [a, b].map((c) => c.toDataURL().split(",")[1]),
       saving: start > 0.001 ? Math.round(100 * (1 - ink(b) / start)) : null,
-      flat:
-        !!p.im ||
-        !(await (await p.f.doc.getPage(p.n + 1)).getTextContent()).items.some(
-          (x) => x.str?.trim(),
-        ),
+      flat: await flatPage(p),
     });
   }
   if (action === "sheet")
     return new Response(
-      await blob(
-        await render(
-          await make(body.pages, layout),
-          0,
-          body.zoom > 125 ? 2500 : 1500,
-        ),
+      await sheetPreview(
+        body.pages,
+        layout,
+        body.zoom > 125 ? 2500 : 1500,
+        body.cancelled,
       ),
     );
   const files = {},
@@ -633,7 +816,7 @@ export async function request(path, body) {
     }
     if (save || autosave) {
       try {
-        const library = await import("./storage.js?v=notes1");
+        const library = await import("./storage.js?v=fast1");
         const indices = [...new Set(list.map((i) => pages[i.id].f.index))];
         const originals = indices.map((i) => sources[i].file);
         const settings = {
