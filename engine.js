@@ -170,6 +170,83 @@ function ink(c) {
     n += 255 - (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114);
   return n / (d.length / 4);
 }
+// Build a small coverage map. Writing has paper between strokes, whereas
+// pictures and filled shapes cover most of a neighbourhood. Grow only from
+// dense interiors so fine lines next to a photograph retain their color.
+function artworkMask(c, base) {
+  const scale = Math.min(1, 800 / Math.max(c.width, c.height));
+  const probe = canvas(c.width * scale, c.height * scale);
+  const { width: w, height: h } = probe;
+  const ctx = probe.getContext("2d");
+  ctx.drawImage(c, 0, 0, w, h);
+  const pixels = ctx.getImageData(0, 0, w, h).data;
+  const stride = w + 1,
+    area = new Uint32Array(stride * (h + 1));
+  function integral(test) {
+    for (let y = 0; y < h; y++) {
+      let sum = 0;
+      for (let x = 0; x < w; x++) {
+        sum += test(y * w + x);
+        area[(y + 1) * stride + x + 1] = area[y * stride + x + 1] + sum;
+      }
+    }
+  }
+  function coverage(x, y, r) {
+    const a = Math.max(0, x - r),
+      b = Math.min(w, x + r + 1),
+      u = Math.max(0, y - r),
+      v = Math.min(h, y + r + 1);
+    return (
+      (area[v * stride + b] -
+        area[v * stride + a] -
+        area[u * stride + b] +
+        area[u * stride + a]) /
+      ((b - a) * (v - u))
+    );
+  }
+  integral((i) => {
+    const k = i * 4;
+    return Math.max(
+      Math.abs(pixels[k] - base[0]),
+      Math.abs(pixels[k + 1] - base[1]),
+      Math.abs(pixels[k + 2] - base[2]),
+    ) > 36
+      ? 1
+      : 0;
+  });
+  const radius = Math.max(3, Math.round(Math.min(w, h) / 65));
+  const core = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++)
+      core[y * w + x] =
+        coverage(x, y, radius) > 0.81 && coverage(x, y, 2 * radius) > 0.56
+          ? 1
+          : 0;
+  integral((i) => core[i]);
+  // Reject isolated dense strokes such as the middle of a bold W. Bridge
+  // small dark gaps (e.g. black lettering inside a colored heading).
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++)
+      core[y * w + x] = coverage(x, y, radius) > 0.22 ? 1 : 0;
+  integral((i) => core[i]);
+  const mask = ctx.createImageData(w, h);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const i = 4 * (y * w + x);
+      const fraction = coverage(x, y, radius + 2);
+      mask.data[i] = 255 * Math.min(1, fraction * 9);
+      mask.data[i + 1] =
+        255 * Math.max(0, Math.min(1, (fraction - 0.57) * 3.5));
+      mask.data[i + 3] = 255;
+    }
+  ctx.putImageData(mask, 0, 0);
+  const full = canvas(c.width, c.height),
+    dst = full.getContext("2d");
+  dst.drawImage(probe, 0, 0, c.width, c.height);
+  const result = dst.getImageData(0, 0, c.width, c.height).data;
+  full.width = 1;
+  return result;
+}
 function tint(c, { mode, bg, fg }) {
   if (mode === "original") return;
   const ctx = c.getContext("2d"),
@@ -190,6 +267,8 @@ function tint(c, { mode, bg, fg }) {
     paper = common && light > (d.length / 16) * 0.5;
   const base = [(peak >> 8) * 16, ((peak >> 4) & 15) * 16, (peak & 15) * 16];
   if (!board && !paper && !["eco", "gray"].includes(mode)) return;
+  const protection =
+    mode === "custom" || mode === "max" ? artworkMask(c, base) : null;
   const back = rgb(bg),
     front = rgb(fg);
   for (let i = 0; i < d.length; i += 4) {
@@ -206,6 +285,9 @@ function tint(c, { mode, bg, fg }) {
         d[i + j] = v < 50 ? d[i + j] : 100 + d[i + j] * 0.608;
       continue;
     }
+    const art = protection[i] / 255;
+    const interior = protection[i + 1] / 255;
+    if (interior === 1) continue;
     if (!board && Math.max(r, g, b) - Math.min(r, g, b) > 40) continue;
     let t = board
       ? Math.max(
@@ -215,15 +297,18 @@ function tint(c, { mode, bg, fg }) {
         )
       : 1 - v / 255;
     if (t < 0.065) t = 0;
+    // Feather the outer edge against the new paper color without inverting
+    // anti-aliased pixels. Keep shadow detail inside the illustration.
+    const opacity = Math.max(
+      interior,
+      Math.min(1, Math.max(0, (t - 0.04) / 0.27)),
+    );
     for (let j = 0; j < 3; j++) {
       const a = back?.[j] ?? (board ? 0 : 255),
         b = front?.[j] ?? (board ? 255 : 0);
-      if (mode === "max" && board)
-        d[i + j] =
-          t === 0
-            ? 255
-            : 255 - 255 * Math.max(0, (d[i + j] - base[j]) / (255 - base[j]));
-      else d[i + j] = a + (b - a) * t;
+      const writing = a + (b - a) * t;
+      const graphic = a + (d[i + j] - a) * opacity;
+      d[i + j] = writing + (graphic - writing) * art;
     }
   }
   ctx.putImageData(frame, 0, 0);
@@ -530,7 +615,7 @@ export async function request(path, body) {
     }
     if (save || autosave) {
       try {
-        const library = await import("./storage.js");
+        const library = await import("./storage.js?art=2");
         const indices = [...new Set(list.map((i) => pages[i.id].f.index))];
         const originals = indices.map((i) => sources[i].file);
         const settings = {

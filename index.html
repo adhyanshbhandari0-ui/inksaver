@@ -26,8 +26,8 @@
       }
       navigator.serviceWorker?.register("./isolate.js").catch(console.warn);
     </script>
-    <script defer src="./static/app.js"></script>
-    <script defer src="./static/library.js"></script>
+    <script defer src="./static/app.js?art=2"></script>
+    <script defer src="./static/library.js?art=2"></script>
   </head>
   <body>
     <header>
@@ -251,8 +251,8 @@
           <p id="saving" role="status"></p>
           <p id="warning"></p>
           <small
-            >Maximum Ink Saving also lightens dark slide images. Check contrast
-            and complex artwork before printing.</small
+            >Maximum Ink Saving and Custom protect detected artwork. Grayscale
+            and Eco Color affect the entire page.</small
           >
         </section>
         <section id="colorPanel" class="card controls">

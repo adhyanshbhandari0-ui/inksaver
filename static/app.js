@@ -30,7 +30,7 @@ function error(msg) {
   errorTimer = setTimeout(() => ($("error").hidden = true), 6500);
 }
 async function post(path, body) {
-  return (await import("../engine.js")).request(path, body);
+  return (await import("../engine.js?art=2")).request(path, body);
 }
 async function working(text, fn) {
   $("error").hidden = true;
@@ -46,7 +46,7 @@ async function working(text, fn) {
 }
 $("busy").oncancel = (e) => e.preventDefault();
 function closeJob() {
-  if (job) import("../engine.js").then((m) => m.close());
+  if (job) import("../engine.js?art=2").then((m) => m.close());
   job = null;
 }
 window.addEventListener("pagehide", closeJob);
@@ -395,7 +395,7 @@ function thumbnails() {
     if (thumb.dataset.source !== source) {
       thumb.dataset.source = source;
       thumb.job = () =>
-        import("../engine.js")
+        import("../engine.js?art=2")
           .then((m) => m.thumb(id, edit))
           .then((src) => {
             if (thumb.dataset.source === source) thumb.src = src;
@@ -623,7 +623,7 @@ function preview() {
   $("position").textContent = "Page " + (i + 1) + " of " + state.pages.length;
   $("saving").textContent = "Rendering comparison…";
   $("warning").textContent = job.warn.includes(p.id + 1)
-    ? "On flattened slides, Custom recolors detected writing and backgrounds together with any similar marks. Check diagrams and photos before printing."
+    ? "Check fine details where writing overlaps pictures."
     : state.pages.some((p) => job.warn.includes(p.id + 1))
       ? "Other pages may contain flattened artwork. Text inside images cannot be recolored independently."
       : "";
@@ -646,7 +646,7 @@ function preview() {
       });
       if (result.flat)
         $("warning").textContent =
-          "Flattened page. Similar colors in diagrams, handwriting and photos may change together. Check the preview or deselect this page.";
+          "This page is a single image. Check fine details and text over photos. Uncheck the page to keep all original colors.";
       const n = result.saving;
       $("saving").textContent =
         n == null
@@ -798,12 +798,12 @@ function syncControls() {
   $("colors").hidden = ["gray", "original", "eco"].includes(s.mode);
   setColors(s);
   $("note").textContent = {
-    max: "White background and black text. Dark slide images are lightened too.",
+    max: "White background and black text. Photos and illustrations keep their colors where detected.",
     gray: "Converts the entire page, including images.",
     eco: "Lightens vector colors and darkens editable text.",
     original: "Keeps original page colors.",
     custom:
-      "Choose any color or enter HEX. Text includes detected handwriting on scanned slides.",
+      "Choose colors for the background and writing. InkSaver tries to preserve photos and diagrams.",
   }[s.mode];
   if (s.mode === "custom" && s.bg && s.fg) {
     const luminance = (hex) =>
@@ -1225,7 +1225,7 @@ button("editPhoto", () => {
       error("Could not open this image. Please try again.");
     }
   };
-  import("../engine.js")
+  import("../engine.js?art=2")
     .then((m) => m.thumb(p.id, null, true))
     .then((src) => (image.src = src))
     .catch(image.onerror);
