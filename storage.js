@@ -40,6 +40,31 @@ async function unseal(key, obj, id) {
     ),
   );
 }
+// Numeric keys cannot collide with the string email and document IDs.
+// IndexedDB clones a non-extractable CryptoKey. Never store the passphrase.
+const rememberedSlot = 0;
+async function remember(enabled) {
+  const current = session;
+  await access((store) => enabled
+    ? store.put({ email: current.email, key: current.key }, rememberedSlot)
+    : store.delete(rememberedSlot), true);
+  current.remembered = enabled;
+}
+async function resume() {
+  const saved = await get(rememberedSlot);
+  if (!saved) return;
+  const { email, key } = saved;
+  const record = await get(email);
+  try {
+    const info = JSON.parse(dec.decode(await unseal(key, record, email)));
+    session = { email, key, info, salt: record.salt, version: record.version, remembered: true };
+  } catch {
+    // A missing or unreadable device key must still allow manual unlock.
+    return;
+  }
+  await purge();
+}
+const ready = resume().catch(() => { session = null; });
 async function account() {
   const result = { enabled: true, cloud: false, google: false, user: null };
   if (!session) result.empty = (await access((store) => store.count())) === 0;
@@ -48,6 +73,7 @@ async function account() {
     const { usage, quota } = await navigator.storage.estimate();
     result.user = {
       email,
+      remembered: !!session.remembered,
       used: usage,
       limit: quota,
       autosave: info.autosave,
@@ -84,7 +110,7 @@ async function commit(info, changes = {}, remove = []) {
   session.info = info;
   session.version++;
 }
-async function login({ email, password }, create) {
+async function login({ email, password, staySignedIn }, create) {
   email = email.trim().toLowerCase();
   const record = await get(email);
   if (create && record)
@@ -120,6 +146,7 @@ async function login({ email, password }, create) {
   try {
     if (create) await commit(info);
     await purge();
+    await remember(!!staySignedIn);
   } catch (e) {
     session = null;
     throw e;
@@ -167,7 +194,11 @@ export async function storeDoc(fields, data, originals, settings, retain) {
   await commit(info, changes);
 }
 export async function request(path, data = {}) {
-  if (path === "auth/logout") session = null;
+  await ready;
+  if (path === "auth/logout") {
+    if (session) await remember(false);
+    session = null;
+  }
   if (path === "me" || path === "auth/logout") return account();
   if (path.startsWith("auth/")) return login(data, path === "auth/signup");
   if (!session) throw Error("Sign in to your browser library first.");
@@ -177,6 +208,7 @@ export async function request(path, data = {}) {
   }
   const info = structuredClone(session.info);
   if (path === "settings") {
+    if (typeof data.staySignedIn === "boolean") await remember(data.staySignedIn);
     Object.assign(info, { retain: data.retain, autosave: data.autosave });
     await commit(info);
     return account();
@@ -203,7 +235,7 @@ export async function request(path, data = {}) {
     case "pdf":
       return raw(id);
     case "edit": {
-      const engine = await import("./engine.js?v=library1");
+      const engine = await import("./engine.js?v=stay1");
       engine.close();
       let result;
       if (d.files)

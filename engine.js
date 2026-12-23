@@ -1,4 +1,4 @@
-import { classNotes } from "./notes.js?v=library1";
+import { classNotes } from "./notes.js?v=stay1";
 import {
   PDFDocument,
   PDFName,
@@ -846,7 +846,7 @@ export async function request(path, body) {
     }
     if (save || autosave) {
       try {
-        const library = await import("./storage.js?v=library1");
+        const library = await import("./storage.js?v=stay1");
         const indices = [...new Set(list.map((i) => pages[i.id].f.index))];
         const originals = indices.map((i) => sources[i].file);
         const settings = {

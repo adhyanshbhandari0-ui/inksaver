@@ -26,8 +26,8 @@
       }
       navigator.serviceWorker?.register("./isolate.js").catch(console.warn);
     </script>
-    <script defer src="./static/app.js?v=library1"></script>
-    <script defer src="./static/library.js?v=library1"></script>
+    <script defer src="./static/app.js?v=stay1"></script>
+    <script defer src="./static/library.js?v=stay1"></script>
   </head>
   <body>
     <header>
@@ -109,6 +109,8 @@
       <div id="preferences" class="card" hidden>
         <h3 id="signedIn"></h3>
         <p id="storeLocation"></p>
+        <label><input id="rememberSettings" type="checkbox" autocomplete="off" />Stay signed in on this device</label>
+        <p>Anyone using this browser profile can open your library until you sign out. Use only on a private device.</p>
         <label
           ><input id="autoSave" type="checkbox" />Automatically save my PDF
           downloads</label
@@ -514,6 +516,8 @@
             placeholder="At least 10 characters"
             autocomplete="current-password"
         /></label>
+        <label><input id="rememberLogin" type="checkbox" autocomplete="off" />Stay signed in on this device</label>
+        <p>Anyone using this browser profile can open your library until you sign out. Use only on a private device.</p>
         <p id="loginError" role="alert"></p>
         <button id="loginSubmit" class="primary">Sign in</button>
       </form>
