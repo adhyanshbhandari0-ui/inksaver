@@ -40,7 +40,7 @@ function error(msg) {
   errorTimer = setTimeout(() => ($("error").hidden = true), 6500);
 }
 async function post(path, body) {
-  return (await import("../engine.js?v=scan1")).request(path, body);
+  return (await import("../engine.js?v=mark1")).request(path, body);
 }
 async function working(text, fn) {
   $("error").hidden = true;
@@ -59,7 +59,7 @@ function closeJob() {
   sheetCache.clear();
   serial++;
   clearTimeout(timer);
-  if (job) import("../engine.js?v=scan1").then((m) => m.close());
+  if (job) import("../engine.js?v=mark1").then((m) => m.close());
   job = null;
 }
 window.addEventListener("pagehide", closeJob);
@@ -372,6 +372,7 @@ function togglePages(checked, id = null) {
 $("all").onchange = (e) => togglePages(e.target.checked);
 $("scope").onchange = (e) => {
   state.scope = e.target.value;
+  syncMark();
 };
 let queue = Promise.resolve();
 const observeThumb = new IntersectionObserver(
@@ -416,7 +417,7 @@ function thumbnails() {
     if (thumb.dataset.source !== source) {
       thumb.dataset.source = source;
       thumb.job = () =>
-        import("../engine.js?v=scan1")
+        import("../engine.js?v=mark1")
           .then((m) => m.thumb(id, edit))
           .then((src) => {
             if (thumb.dataset.source === source) thumb.src = src;
@@ -607,6 +608,7 @@ function preview() {
   const id = ++serial,
     i = state.pages.indexOf(page()),
     p = page();
+  $("markStatus").textContent = "";
   const size = imageSize(p);
   const rotate = $("rotateScope");
   rotate.options[0].textContent = "Page " + (i + 1);
@@ -688,6 +690,10 @@ function preview() {
         $(name).src = "data:image/png;base64," + result.images[k];
         $(name).style.opacity = 1;
       });
+      if (p.style.removeMark)
+        $("markStatus").textContent = result.removed
+          ? "Corner watermark removed on this page."
+          : "No matching badge detected on this page.";
       if (result.scan)
         $("warning").textContent =
           "Scan cleanup applied. Check faint writing and diagrams before printing. Uncheck this page to keep its original colors.";
@@ -794,6 +800,40 @@ for (const [k, name] of [
     apply();
   };
 }
+function inScope(p, scope) {
+  if (scope === "current") return p === page();
+  if (scope === "file")
+    return p.checked && sourceIndex(p.id) === sourceIndex(state.active);
+  if (scope === "selected") return selection.has(p.id);
+  return true;
+}
+function syncMark() {
+  const targets = state.pages.filter((p) => inScope(p, state.scope));
+  const count = targets.filter((p) => p.style.removeMark).length;
+  $("removeMark").checked = count > 0 && count === targets.length;
+  $("removeMark").indeterminate = count > 0 && count < targets.length;
+}
+$("removeMark").onchange = () => {
+  const enabled = $("removeMark").checked,
+    scope = $("scope").value;
+  const targets = state.pages.filter((p) => inScope(p, scope));
+  if (!targets.length) {
+    error("Select a page first.");
+    syncControls();
+    return;
+  }
+  change(() => {
+    for (const p of targets) {
+      if (enabled) p.style.removeMark = true;
+      else delete p.style.removeMark;
+      if (p.savedStyle) {
+        if (enabled) p.savedStyle.removeMark = true;
+        else delete p.savedStyle.removeMark;
+      }
+    }
+    if (!targets.includes(page())) state.active = targets[0].id;
+  });
+};
 function apply() {
   const mode = $("mode").value,
     scope = $("scope").value;
@@ -814,15 +854,10 @@ function apply() {
     if (mode === "notes")
       state.layout = { ...notesLayout(), quality: state.layout.quality };
     for (const p of state.pages)
-      if (
-        scope === "all" ||
-        (scope === "file"
-          ? p.checked && sourceIndex(p.id) === sourceIndex(state.active)
-          : scope === "current"
-            ? p === page()
-            : selection.has(p.id))
-      ) {
+      if (inScope(p, scope)) {
+        const keepRemoval = p.style.removeMark || p.savedStyle?.removeMark;
         p.style = { ...style };
+        if (keepRemoval) p.style.removeMark = true;
         p.checked = true;
         delete p.savedStyle;
       }
@@ -854,6 +889,7 @@ function syncControls() {
   const s = page().style;
   $("scope").value = state.scope;
   $("mode").value = s.mode;
+  syncMark();
   $("inkOptions").hidden = s.mode !== "max";
   $("inkChoice").value = s.ink || "art";
   $("quality").value = state.layout.quality || "compact";
@@ -1340,7 +1376,7 @@ button("editPhoto", () => {
       error("Could not open this image. Please try again.");
     }
   };
-  import("../engine.js?v=scan1")
+  import("../engine.js?v=mark1")
     .then((m) => m.thumb(p.id, null, true))
     .then((src) => (image.src = src))
     .catch(image.onerror);

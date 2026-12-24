@@ -1,3 +1,4 @@
+import { removeCorner } from "./watermark.js?v=mark1";
 import {
   classify,
   PAPER,
@@ -5,9 +6,9 @@ import {
   BANNER,
   TITLE,
   PEN,
-} from "./diagrams.js?v=scan1";
-import { cleanScan } from "./scans.js?v=scan1";
-import { classNotes } from "./notes.js?v=scan1";
+} from "./diagrams.js?v=mark1";
+import { cleanScan } from "./scans.js?v=mark1";
+import { classNotes } from "./notes.js?v=mark1";
 import {
   PDFDocument,
   degrees,
@@ -285,6 +286,10 @@ function artworkMask(c, base, framed, clean, navy, highlighted, auto, board) {
   const result = dst.getImageData(0, 0, c.width, c.height).data;
   full.width = 1;
   return { result, regions, w, h };
+}
+async function cleanWatermark(c, item) {
+  if (!item.style.removeMark || !(await flatPage(pages[item.id]))) return false;
+  return removeCorner(c, item.edit?.turn);
 }
 function tint(c, style) {
   const frame = recolor(c, style);
@@ -749,7 +754,10 @@ async function pageFor(out, item, compact) {
   let sourceSize = 0;
   if (p.f.editable && !["gray", "eco"].includes(style.mode)) {
     try {
-      if (style.mode === "original")
+      if (
+        style.mode === "original" &&
+        (!style.removeMark || !(await flatPage(p)))
+      )
         return rotateCopy((await out.copyPages(p.f.editable, [p.n]))[0]);
       const hasText = !(await flatPage(p));
       const src = p.f.editable.getPage(p.n);
@@ -782,6 +790,16 @@ async function pageFor(out, item, compact) {
     item.edit,
     p.im ? 0 : Math.min(5400, sourceSize || Math.max(w, h) * 3),
   );
+  const removed = await cleanWatermark(c, item);
+  if (!removed && style.mode === "original" && p.f.editable) {
+    try {
+      const [copy] = await out.copyPages(p.f.editable, [p.n]);
+      c.width = 1;
+      return rotateCopy(copy);
+    } catch (e) {
+      console.warn("Using rendered original", e);
+    }
+  }
   const pixels = tint(c, style);
   const image = await encode(c, pixels, compact && style.mode !== "original");
   if (pages[item.id] === p) remember(key, image);
@@ -869,6 +887,7 @@ async function sheetPreview(items, layout, size, cancelled) {
           c.width = 1;
           throw new DOMException("Preview superseded", "AbortError");
         }
+        await cleanWatermark(c, item);
         tint(c, item.style);
       } else {
         c = await draw(
@@ -995,10 +1014,12 @@ export async function request(path, body) {
       size = body.zoom > 125 ? 2200 : 1200;
     const a = await draw(p, item.edit, size);
     let b,
+      removed = false,
       scan = false;
     if (await canPreviewDirectly(item)) {
       b = canvas(a.width, a.height);
       b.getContext("2d", { willReadFrequently: true }).drawImage(a, 0, 0);
+      removed = await cleanWatermark(b, item);
       scan = tint(b, item.style)?.scanGray !== undefined;
     } else
       b = await render(
@@ -1011,6 +1032,7 @@ export async function request(path, body) {
       images: [a, b].map((c) => c.toDataURL().split(",")[1]),
       saving: start > 0.001 ? Math.round(100 * (1 - ink(b) / start)) : null,
       flat: await flatPage(p),
+      removed,
       scan,
     });
   }
@@ -1068,7 +1090,7 @@ export async function request(path, body) {
     }
     if (save || autosave) {
       try {
-        const library = await import("./storage.js?v=scan1");
+        const library = await import("./storage.js?v=mark1");
         const indices = [...new Set(list.map((i) => pages[i.id].f.index))];
         const originals = indices.map((i) => sources[i].file);
         const settings = {

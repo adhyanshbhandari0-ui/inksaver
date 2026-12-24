@@ -1,4 +1,4 @@
-import { classify, LINE } from "./diagrams.js?v=scan1";
+import { classify, LINE } from "./diagrams.js?v=mark1";
 
 // Photographed paper has a slowly varying midtone field with sparse dark strokes.
 // Sample at a fixed fraction of page size so previews and exports agree.

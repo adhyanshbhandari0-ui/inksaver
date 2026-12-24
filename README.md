@@ -6,6 +6,8 @@ Documents are processed on your device. The optional encrypted library uses Inde
 
 PowerPoint requires a modern browser supporting service workers, WebAssembly threads and shared memory. Its initial engine download is about 74 MiB. Large files may exceed available memory, particularly on phones. Check previews for missing fonts and color changes. Standard editable PDF text and backgrounds are processed in page content streams. Scans, grayscale, Eco Color and unsupported page structures can require rendering to pixels. Text on those pages is no longer selectable. Deselect pages to keep original PDF colors and content.
 
+**Remove corner watermark** is off by default. Under Customize colors, choose the pages in Apply to, then enable the checkbox. Choose Original colors to change only the badge. The detector recognizes the round and hanging PW badges in the top-right corner of image-based 16∶9 slides. It samples the surrounding background to fill the marked area. Check the preview, especially on illustrated covers. Text or artwork hidden beneath a badge cannot be recovered.
+
 ## Distributed dependencies and source
 
 - [LibreOffice converter 2.7.2](https://github.com/matbeedotcom/libreoffice-document-converter) under [MPL 2.0](https://mozilla.org/MPL/2.0/), including LibreOffice compiled to WebAssembly. Unmodified npm package @matbee/libreoffice-converter 2.7.2 browser runtime. The .bin files are gzip-compressed soffice.wasm and soffice.data. [LibreOffice source and notices](https://www.libreoffice.org/about-us/licenses/).
