@@ -8,7 +8,7 @@
     />
     <title>InkSaver — Print-Friendly PDF & Image Converter</title>
     <link rel="icon" href="./static/files.svg" />
-    <link rel="stylesheet" href="./static/style.css" />
+    <link rel="stylesheet" href="./static/style.css?v=scan1" />
     <script defer src="./static/icons.js"></script>
     <link rel="stylesheet" href="./static/library.css" />
     <script defer src="./static/library-icons.js"></script>
@@ -26,8 +26,8 @@
       }
       navigator.serviceWorker?.register("./isolate.js").catch(console.warn);
     </script>
-    <script defer src="./static/app.js?v=auto1"></script>
-    <script defer src="./static/library.js?v=auto1"></script>
+    <script defer src="./static/app.js?v=scan1"></script>
+    <script defer src="./static/library.js?v=scan1"></script>
   </head>
   <body>
     <header>
@@ -224,6 +224,19 @@
               </button>
             </div>
           </div>
+          <div id="rotationTools" role="group" aria-label="Rotate pages">
+            <select id="rotateScope" aria-label="Pages to rotate">
+              <option value="page">This page</option>
+              <option value="file">Whole PDF</option>
+              <option value="all" hidden>All files</option>
+            </select>
+            <button class="outline" id="rotateLeft" title="Rotate left 90 degrees">
+              <i data-i="RotateCcw"></i>Left
+            </button>
+            <button class="outline" id="rotateRight" title="Rotate right 90 degrees">
+              <i data-i="RotateCw"></i>Right
+            </button>
+          </div>
           <div id="imageTools" hidden>
             <button class="outline" id="editPhoto">Crop &amp; rotate</button>
             <small id="pixelSize"></small>
@@ -270,6 +283,7 @@
           <label
             >Preset<select id="mode">
               <option value="max">Maximum Ink Saving</option>
+              <option value="scan">Notebook scan · black ink</option>
               <option value="notes">Class notes · 3 per sheet</option>
               <option value="gray">Grayscale</option>
               <option value="eco">Eco Color</option>

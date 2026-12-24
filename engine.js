@@ -5,10 +5,12 @@ import {
   BANNER,
   TITLE,
   PEN,
-} from "./diagrams.js?v=auto1";
-import { classNotes } from "./notes.js?v=auto1";
+} from "./diagrams.js?v=scan1";
+import { cleanScan } from "./scans.js?v=scan1";
+import { classNotes } from "./notes.js?v=scan1";
 import {
   PDFDocument,
+  degrees,
   PDFName,
   PDFArray,
   decodePDFRawStream,
@@ -141,6 +143,7 @@ export async function add(file) {
 }
 function dimensions(p, edit) {
   const b = edit?.box;
+  if (!b && edit?.turn % 2) return [p.h, p.w];
   return b ? [(b[2] - b[0]) * 0.75, (b[3] - b[1]) * 0.75] : [p.w, p.h];
 }
 async function draw(p, edit, max) {
@@ -165,7 +168,10 @@ async function draw(p, edit, max) {
     const page = await p.f.doc.getPage(p.n + 1);
     await page.render({
       canvasContext: ctx,
-      viewport: page.getViewport({ scale: s }),
+      viewport: page.getViewport({
+        scale: s,
+        rotation: (page.rotate + 90 * (edit?.turn || 0)) % 360,
+      }),
     }).promise;
     page.cleanup();
   }
@@ -189,13 +195,17 @@ function ink(c) {
 function navyBackground(r, g, b) {
   return r < 19 && g < 19 && b < 82 && b > Math.max(r, g) + 10;
 }
-function artworkMask(c, base, framed, clean, navy, highlighted, auto, board) {
+function samplePage(c) {
   const scale = Math.min(1, 800 / Math.max(c.width, c.height));
   const probe = canvas(c.width * scale, c.height * scale);
   const { width: w, height: h } = probe;
   const ctx = probe.getContext("2d");
   ctx.drawImage(c, 0, 0, w, h);
   const pixels = ctx.getImageData(0, 0, w, h).data;
+  return { probe, ctx, w, h, pixels };
+}
+function artworkMask(c, base, framed, clean, navy, highlighted, auto, board) {
+  const { probe, ctx, w, h, pixels } = samplePage(c);
   const regions = auto ? classify(pixels, w, h, board, navy) : null;
   const stride = w + 1,
     area = new Uint32Array(stride * (h + 1));
@@ -295,6 +305,17 @@ function recolor(c, { mode, bg, fg, ink }) {
   const ctx = c.getContext("2d"),
     frame = ctx.getImageData(0, 0, c.width, c.height),
     d = frame.data;
+  if (
+    (mode === "scan" ||
+      mode === "notes" ||
+      (mode === "max" && ink !== "color")) &&
+    cleanScan(frame, mode === "scan", mode === "scan" || ink === "mono", () =>
+      samplePage(c),
+    )
+  ) {
+    ctx.putImageData(frame, 0, 0);
+    return frame;
+  }
   let dark = 0,
     light = 0;
   const hist = new Uint32Array(4096);
@@ -638,7 +659,8 @@ function remember(key, image) {
 }
 async function encode(c, frame, compact) {
   const { width, height } = c;
-  if (compact) {
+  const gray = frame?.scanGray === true;
+  if (compact && !gray) {
     const image = await blob(c, "image/jpeg", 0.93);
     if (image.type === "image/jpeg") {
       c.width = 1;
@@ -657,15 +679,17 @@ async function encode(c, frame, compact) {
       .data;
     for (let i = 0, j = 0; i < data.length; i += 4) {
       data[j++] = data[i];
+      if (gray) continue;
       data[j++] = data[i + 1];
       data[j++] = data[i + 2];
     }
     c.width = 1;
-    const input = new Blob([data.subarray(0, width * height * 3)]);
+    const input = new Blob([data.subarray(0, width * height * (gray ? 1 : 3))]);
     const stream = input.stream().pipeThrough(new CompressionStream("deflate"));
     return {
       width,
       height,
+      gray,
       bytes: new Uint8Array(await new Response(stream).arrayBuffer()),
     };
   }
@@ -691,7 +715,7 @@ async function rasterPage(out, w, h, image) {
         Subtype: "Image",
         Width: image.width,
         Height: image.height,
-        ColorSpace: "DeviceRGB",
+        ColorSpace: image.gray ? "DeviceGray" : "DeviceRGB",
         BitsPerComponent: 8,
         Filter: image.jpeg ? "DCTDecode" : "FlateDecode",
       }),
@@ -713,11 +737,20 @@ async function pageFor(out, item, compact) {
   const key = cacheKey(item, compact),
     cached = rasters.get(key);
   if (cached) return rasterPage(out, w, h, cached);
+  // For native PDF pages rotate only the copy. Raster pages are
+  // already turned by the PDF.js viewport when they are painted.
+  function rotateCopy(copy) {
+    if (item.edit?.turn)
+      copy.setRotation(
+        degrees((copy.getRotation().angle + 90 * item.edit.turn + 360) % 360),
+      );
+    return copy;
+  }
   let sourceSize = 0;
   if (p.f.editable && !["gray", "eco"].includes(style.mode)) {
     try {
       if (style.mode === "original")
-        return (await out.copyPages(p.f.editable, [p.n]))[0];
+        return rotateCopy((await out.copyPages(p.f.editable, [p.n]))[0]);
       const hasText = !(await flatPage(p));
       const src = p.f.editable.getPage(p.n);
       if (!hasText) {
@@ -730,14 +763,15 @@ async function pageFor(out, item, compact) {
           const obj = src.doc.context.lookup(objects[0][1]).dict;
           const iw = obj.lookup(PDFName.of("Width"))?.asNumber(),
             ih = obj.lookup(PDFName.of("Height"))?.asNumber();
-          if (Math.abs(iw / ih - w / h) < 0.005 && iw >= w * 0.75)
+          if (Math.abs(iw / ih - p.w / p.h) < 0.005 && iw >= p.w * 0.75)
             sourceSize = Math.max(iw, ih);
         }
       }
-      if (hasText && style.ink !== "mono" && src.getRotation().angle === 0) {
+      if (hasText && style.ink !== "mono" && style.mode !== "scan") {
         const [copy] = await out.copyPages(p.f.editable, [p.n]);
         const replaced = rewrite(copy, style);
-        if (replaced || ink(await draw(p, null, 100)) < 145) return copy;
+        if (replaced || ink(await draw(p, null, 100)) < 145)
+          return rotateCopy(copy);
       }
     } catch (e) {
       console.warn("Using rendered page", e);
@@ -794,7 +828,7 @@ async function canPreviewDirectly(item) {
   return (
     item.style.mode === "original" ||
     item.style.ink === "mono" ||
-    ["eco", "gray"].includes(item.style.mode) ||
+    ["eco", "gray", "scan"].includes(item.style.mode) ||
     flatPage(pages[item.id])
   );
 }
@@ -960,11 +994,12 @@ export async function request(path, body) {
       p = pages[item.id],
       size = body.zoom > 125 ? 2200 : 1200;
     const a = await draw(p, item.edit, size);
-    let b;
+    let b,
+      scan = false;
     if (await canPreviewDirectly(item)) {
       b = canvas(a.width, a.height);
       b.getContext("2d", { willReadFrequently: true }).drawImage(a, 0, 0);
-      tint(b, item.style);
+      scan = tint(b, item.style)?.scanGray !== undefined;
     } else
       b = await render(
         await make([item], { count: 1, margin: 0, orientation: "auto" }),
@@ -976,6 +1011,7 @@ export async function request(path, body) {
       images: [a, b].map((c) => c.toDataURL().split(",")[1]),
       saving: start > 0.001 ? Math.round(100 * (1 - ink(b) / start)) : null,
       flat: await flatPage(p),
+      scan,
     });
   }
   if (action === "sheet")
@@ -1032,7 +1068,7 @@ export async function request(path, body) {
     }
     if (save || autosave) {
       try {
-        const library = await import("./storage.js?v=auto1");
+        const library = await import("./storage.js?v=scan1");
         const indices = [...new Set(list.map((i) => pages[i.id].f.index))];
         const originals = indices.map((i) => sources[i].file);
         const settings = {

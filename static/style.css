@@ -1137,6 +1137,16 @@ body:has(dialog[open]) {
     padding: 8px 4px;
   }
 }
+#rotationTools select {
+  width: auto;
+  margin: 0;
+}
+#rotationTools button, #rotationTools select {
+  min-height: 40px;
+  padding: 7px 10px;
+}
+#center #rotationTools { gap: 6px; }
+#rotationTools,
 #imageTools,
 .photoActions {
   display: flex;

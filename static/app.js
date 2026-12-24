@@ -40,7 +40,7 @@ function error(msg) {
   errorTimer = setTimeout(() => ($("error").hidden = true), 6500);
 }
 async function post(path, body) {
-  return (await import("../engine.js?v=auto1")).request(path, body);
+  return (await import("../engine.js?v=scan1")).request(path, body);
 }
 async function working(text, fn) {
   $("error").hidden = true;
@@ -59,7 +59,7 @@ function closeJob() {
   sheetCache.clear();
   serial++;
   clearTimeout(timer);
-  if (job) import("../engine.js?v=auto1").then((m) => m.close());
+  if (job) import("../engine.js?v=scan1").then((m) => m.close());
   job = null;
 }
 window.addEventListener("pagehide", closeJob);
@@ -188,6 +188,7 @@ function load(files = [null]) {
       state.active = offset;
     } else {
       state = initial();
+      $("rotateScope").value = "page";
       resetFilename();
       $("format").value = $("outputMode").value = "combined";
       past = [];
@@ -310,6 +311,7 @@ button("reset", () =>
     selection.clear();
     sheetMode = false;
     state = initial();
+    $("rotateScope").value = "page";
     $("scope").value = "all";
     custom = defaults();
     setZoom(100);
@@ -414,7 +416,7 @@ function thumbnails() {
     if (thumb.dataset.source !== source) {
       thumb.dataset.source = source;
       thumb.job = () =>
-        import("../engine.js?v=auto1")
+        import("../engine.js?v=scan1")
           .then((m) => m.thumb(id, edit))
           .then((src) => {
             if (thumb.dataset.source === source) thumb.src = src;
@@ -606,6 +608,12 @@ function preview() {
     i = state.pages.indexOf(page()),
     p = page();
   const size = imageSize(p);
+  const rotate = $("rotateScope");
+  rotate.options[0].textContent = "Page " + (i + 1);
+  rotate.options[1].textContent = size ? "Whole file" : "Whole PDF";
+  rotate.options[1].hidden = !!size && job.files[sourceIndex(p.id)].n === 1;
+  rotate.options[2].hidden = job.files.length === 1;
+  if (rotate.options[rotate.selectedIndex].hidden) rotate.value = "page";
   $("imageTools").hidden = !size;
   if (size) {
     const [x, y, r, b] = p.edit?.box || [0, 0, ...size];
@@ -680,7 +688,10 @@ function preview() {
         $(name).src = "data:image/png;base64," + result.images[k];
         $(name).style.opacity = 1;
       });
-      if (result.flat)
+      if (result.scan)
+        $("warning").textContent =
+          "Scan cleanup applied. Check faint writing and diagrams before printing. Uncheck this page to keep its original colors.";
+      else if (result.flat)
         $("warning").textContent =
           "This page is a single image. Check fine details and text over photos. Uncheck the page to keep all original colors.";
       const n = result.saving;
@@ -846,12 +857,15 @@ function syncControls() {
   $("inkOptions").hidden = s.mode !== "max";
   $("inkChoice").value = s.ink || "art";
   $("quality").value = state.layout.quality || "compact";
-  $("colors").hidden = ["gray", "original", "eco", "notes"].includes(s.mode);
+  $("colors").hidden = ["gray", "original", "eco", "notes", "scan"].includes(
+    s.mode,
+  );
   setColors(s);
   $("note").textContent = {
     notes:
       "White paper, dark writing and colored diagrams. Starts with three slides on a portrait sheet. Adjust the layout below.",
-    max: "Auto keeps detected diagrams and photos in color and turns writing black on white. Check fine lines where writing overlaps drawings.",
+    scan: "Removes shadows from photographed notes. Writing prints in black and detected diagrams in grayscale. Check faint lines in the preview.",
+    max: "Auto keeps detected diagrams and photos in color and turns writing black on white. It also cleans up shadows on gray notebook scans.",
     gray: "Converts the entire page, including images.",
     eco: "Lightens vector colors and darkens editable text.",
     original: "Keeps original page colors.",
@@ -1326,7 +1340,7 @@ button("editPhoto", () => {
       error("Could not open this image. Please try again.");
     }
   };
-  import("../engine.js?v=auto1")
+  import("../engine.js?v=scan1")
     .then((m) => m.thumb(p.id, null, true))
     .then((src) => (image.src = src))
     .catch(image.onerror);
@@ -1339,11 +1353,35 @@ $("photoEditor").onclose = () => {
 window.addEventListener("resize", () => {
   if (photo && !$("cropValues").contains(document.activeElement)) drawPhoto();
 });
+function turned(edit, size, clockwise) {
+  const turn = edit?.turn || 0;
+  const result = { turn: (turn + (clockwise ? 1 : 3)) % 4 };
+  if (size) {
+    const [w, h] = turn % 2 ? [size[1], size[0]] : size;
+    const [l, t, r, b] = edit?.box || [0, 0, w, h];
+    result.box = clockwise ? [h - b, l, h - t, r] : [t, w - r, b, w - l];
+  }
+  return result;
+}
+function rotatePages(clockwise) {
+  const scope = $("rotateScope").value;
+  const file = sourceIndex(state.active);
+  change(() => {
+    for (const p of state.pages) {
+      if (scope === "page" && p.id !== state.active) continue;
+      if (scope === "file" && sourceIndex(p.id) !== file) continue;
+      const size = imageSize(p);
+      const edit = turned(p.edit, size, clockwise);
+      if (!edit.turn && (!size || edit.box.join() === [0, 0, ...size].join()))
+        delete p.edit;
+      else p.edit = edit;
+    }
+  });
+}
+button("rotateLeft", () => rotatePages(false));
+button("rotateRight", () => rotatePages(true));
 function rotatePhoto(clockwise) {
-  const [w, h] = dimensions(),
-    [l, t, r, b] = photo.box;
-  photo.box = clockwise ? [h - b, l, h - t, r] : [t, w - r, b, w - l];
-  photo.turn = (photo.turn + (clockwise ? 1 : 3)) % 4;
+  Object.assign(photo, turned(photo, [photo.w, photo.h], clockwise));
   drawPhoto();
 }
 button("turnLeft", () => rotatePhoto(false));
