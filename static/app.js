@@ -40,7 +40,7 @@ function error(msg) {
   errorTimer = setTimeout(() => ($("error").hidden = true), 6500);
 }
 async function post(path, body) {
-  return (await import("../engine.js?v=clean1")).request(path, body);
+  return (await import("../engine.js?v=auto1")).request(path, body);
 }
 async function working(text, fn) {
   $("error").hidden = true;
@@ -59,7 +59,7 @@ function closeJob() {
   sheetCache.clear();
   serial++;
   clearTimeout(timer);
-  if (job) import("../engine.js?v=clean1").then((m) => m.close());
+  if (job) import("../engine.js?v=auto1").then((m) => m.close());
   job = null;
 }
 window.addEventListener("pagehide", closeJob);
@@ -414,7 +414,7 @@ function thumbnails() {
     if (thumb.dataset.source !== source) {
       thumb.dataset.source = source;
       thumb.job = () =>
-        import("../engine.js?v=clean1")
+        import("../engine.js?v=auto1")
           .then((m) => m.thumb(id, edit))
           .then((src) => {
             if (thumb.dataset.source === source) thumb.src = src;
@@ -851,7 +851,7 @@ function syncControls() {
   $("note").textContent = {
     notes:
       "White paper, dark writing and colored diagrams. Starts with three slides on a portrait sheet. Adjust the layout below.",
-    max: "White background and black text. Photos and illustrations keep their colors where detected.",
+    max: "Auto keeps detected diagrams and photos in color and turns writing black on white. Check fine lines where writing overlaps drawings.",
     gray: "Converts the entire page, including images.",
     eco: "Lightens vector colors and darkens editable text.",
     original: "Keeps original page colors.",
@@ -1326,7 +1326,7 @@ button("editPhoto", () => {
       error("Could not open this image. Please try again.");
     }
   };
-  import("../engine.js?v=clean1")
+  import("../engine.js?v=auto1")
     .then((m) => m.thumb(p.id, null, true))
     .then((src) => (image.src = src))
     .catch(image.onerror);

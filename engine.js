@@ -1,4 +1,12 @@
-import { classNotes } from "./notes.js?v=clean1";
+import {
+  classify,
+  PAPER,
+  LINE,
+  BANNER,
+  TITLE,
+  PEN,
+} from "./diagrams.js?v=auto1";
+import { classNotes } from "./notes.js?v=auto1";
 import {
   PDFDocument,
   PDFName,
@@ -181,13 +189,14 @@ function ink(c) {
 function navyBackground(r, g, b) {
   return r < 19 && g < 19 && b < 82 && b > Math.max(r, g) + 10;
 }
-function artworkMask(c, base, framed, clean, navy, highlighted) {
+function artworkMask(c, base, framed, clean, navy, highlighted, auto, board) {
   const scale = Math.min(1, 800 / Math.max(c.width, c.height));
   const probe = canvas(c.width * scale, c.height * scale);
   const { width: w, height: h } = probe;
   const ctx = probe.getContext("2d");
   ctx.drawImage(c, 0, 0, w, h);
   const pixels = ctx.getImageData(0, 0, w, h).data;
+  const regions = auto ? classify(pixels, w, h, board, navy) : null;
   const stride = w + 1,
     area = new Uint32Array(stride * (h + 1));
   function integral(test) {
@@ -265,7 +274,7 @@ function artworkMask(c, base, framed, clean, navy, highlighted) {
   dst.drawImage(probe, 0, 0, c.width, c.height);
   const result = dst.getImageData(0, 0, c.width, c.height).data;
   full.width = 1;
-  return result;
+  return { result, regions, w, h };
 }
 function tint(c, style) {
   const frame = recolor(c, style);
@@ -350,10 +359,22 @@ function recolor(c, { mode, bg, fg, ink }) {
   }
   const highlighted = marker > samples * 0.023 && light > samples * 0.016;
   const solid = hist[0] > samples * 0.62 && !highlighted;
+  const auto = mode === "max" && (!ink || ink === "art");
   const protection =
     mode === "custom" || mode === "max"
-      ? artworkMask(c, base, framed, clean && !solid, navy, highlighted)
+      ? artworkMask(
+          c,
+          base,
+          framed,
+          clean && !solid,
+          navy,
+          highlighted,
+          auto,
+          board,
+        )
       : null;
+  const W = c.width,
+    H = c.height;
   const back = rgb(bg),
     front = rgb(fg);
   for (let i = 0; i < d.length; i += 4) {
@@ -370,8 +391,68 @@ function recolor(c, { mode, bg, fg, ink }) {
         d[i + j] = v < 50 ? d[i + j] : 100 + d[i + j] * 0.608;
       continue;
     }
-    const art = protection[i] / 255;
-    const interior = protection[i + 1] / 255;
+    let art = protection.result[i] / 255;
+    let interior = protection.result[i + 1] / 255;
+    if (auto) {
+      const px = i / 4,
+        y = Math.floor(px / W),
+        x = px - y * W;
+      const type =
+        protection.regions[
+          Math.floor(((y + 0.5) * protection.h) / H) * protection.w +
+            Math.floor(((x + 0.5) * protection.w) / W)
+        ];
+      const hi = Math.max(r, g, b),
+        lo = Math.min(r, g, b);
+      if (type === PEN && r > g + 26 && (r > b + 24 || b > g + 75)) {
+        d[i] = d[i + 1] = d[i + 2] = Math.max(0, 255 - (r - g) * 1.7);
+        continue;
+      }
+      if (
+        type !== BANNER &&
+        (type === PAPER || !board || light > samples * 0.14) &&
+        (interior > 0.9 || !board) &&
+        lo > 191 &&
+        hi - lo < 55 &&
+        (r - g > 11 || hi - lo < 22)
+      ) {
+        d[i] = d[i + 1] = d[i + 2] = 255;
+        continue;
+      }
+      if (type === LINE && hi - lo > 30 && (!board || hi > 80)) continue;
+      if (type === BANNER) {
+        // A white glyph on a colored title bar becomes black on paper.
+        const pen = r > 155 && g > 120 && b < 100;
+        d[i] =
+          d[i + 1] =
+          d[i + 2] =
+            pen ? 0 : 255 - Math.min(255, Math.max(0, (lo - 48) * 1.42));
+        continue;
+      }
+      if (
+        type === TITLE ||
+        (navy && y < H * 0.35 && r > 140 && g > 105 && b < 90)
+      ) {
+        art = interior = 0;
+      }
+      if (navy && y < H * 0.35 && navyBackground(r, g, b)) {
+        d[i] = d[i + 1] = d[i + 2] = 255;
+        continue;
+      }
+      if (type === PAPER && (!board || interior > 0.82 || hi - lo > 50)) {
+        // Saturated thin strokes on white insets are annotations.
+        const value = lo > 207 ? 255 : Math.max(0, (lo - 54) * 1.62);
+        d[i] = d[i + 1] = d[i + 2] = value;
+        continue;
+      }
+      if (!board && !art) {
+        d[i] =
+          d[i + 1] =
+          d[i + 2] =
+            lo > 207 ? 255 : Math.max(0, (lo - 65) * 1.7);
+        continue;
+      }
+    }
     if (interior === 1) continue;
     if (
       navy &&
@@ -380,7 +461,7 @@ function recolor(c, { mode, bg, fg, ink }) {
       d[i] = d[i + 1] = d[i + 2] = 255;
       continue;
     }
-    if (navy && (art > 0 || (r > 145 && g > 100 && b < 80))) continue;
+    if (navy && (art > 0 || (!auto && r > 145 && g > 100 && b < 80))) continue;
     if (!board && Math.max(r, g, b) - Math.min(r, g, b) > 40) continue;
     let t = board
       ? Math.max(
@@ -951,7 +1032,7 @@ export async function request(path, body) {
     }
     if (save || autosave) {
       try {
-        const library = await import("./storage.js?v=clean1");
+        const library = await import("./storage.js?v=auto1");
         const indices = [...new Set(list.map((i) => pages[i.id].f.index))];
         const originals = indices.map((i) => sources[i].file);
         const settings = {
