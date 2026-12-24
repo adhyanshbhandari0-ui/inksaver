@@ -1,4 +1,11 @@
-import { removeCorner } from "./watermark.js?v=mark1";
+import { analyzeMarks, applyMarks } from "./pdfmarks.js?v=wide1";
+import {
+  fingerprint,
+  scanMask,
+  liftMarks,
+  sampleSize,
+} from "./scanmarks.js?v=wide1";
+import { removeCorner } from "./watermark.js?v=wide1";
 import {
   classify,
   PAPER,
@@ -6,9 +13,9 @@ import {
   BANNER,
   TITLE,
   PEN,
-} from "./diagrams.js?v=mark1";
-import { cleanScan } from "./scans.js?v=mark1";
-import { classNotes } from "./notes.js?v=mark1";
+} from "./diagrams.js?v=wide1";
+import { cleanScan } from "./scans.js?v=wide1";
+import { classNotes } from "./notes.js?v=wide1";
 import {
   PDFDocument,
   degrees,
@@ -287,9 +294,71 @@ function artworkMask(c, base, framed, clean, navy, highlighted, auto, board) {
   full.width = 1;
   return { result, regions, w, h };
 }
-async function cleanWatermark(c, item) {
-  if (!item.style.removeMark || !(await flatPage(pages[item.id]))) return false;
-  return removeCorner(c, item.edit?.turn);
+function markPlan(p) {
+  return (p.markPlan ??= analyzeMarks(p.f.editable?.getPage(p.n)));
+}
+function nativeMarks(p, item) {
+  return item.style.removeMark && markPlan(p).found;
+}
+async function copyPage(out, p, item) {
+  const [copy] = await out.copyPages(p.f.editable, [p.n]);
+  if (nativeMarks(p, item)) applyMarks(copy, markPlan(p));
+  return copy;
+}
+async function renderedSource(p, item, size) {
+  if (!nativeMarks(p, item)) return draw(p, item.edit, size);
+  // For pixel-based presets, render a temporary copy with the watermark
+  // layer removed. Never mutate the input document or its PDF.js worker.
+  const temp = await PDFDocument.create();
+  temp.addPage(await copyPage(temp, p, item));
+  const doc = await pdf(await temp.save());
+  try {
+    return await draw({ ...p, n: 0, f: { doc } }, item.edit, size);
+  } finally {
+    await doc.loadingTask.destroy();
+  }
+}
+
+async function references(p) {
+  const { f } = p;
+  if (!f.doc || f.doc.numPages < 2) return [];
+  if (!f.samples) {
+    const last = f.doc.numPages - 1;
+    const ids = new Set([
+      0,
+      Math.round(last / 3),
+      Math.round((2 * last) / 3),
+      last,
+    ]);
+    const subset = pages.filter((q) => q.f === f && ids.has(q.n));
+    f.samples = (async () => {
+      const samples = [];
+      for (const q of subset) {
+        try {
+          const small = await draw(q, null, sampleSize);
+          samples.push({ n: q.n, image: fingerprint(small) });
+          small.width = 1;
+        } catch {
+          /* A failed reference cannot authorize a match. */
+        }
+      }
+      return samples;
+    })();
+  }
+  return (await f.samples).filter((x) => x.n !== p.n).map((x) => x.image);
+}
+
+async function cleanWatermark(c, item, report = {}) {
+  const p = pages[item.id];
+  if (!item.style.removeMark || !(await flatPage(p))) return false;
+  const turn = item.edit?.turn || 0;
+  const corner = removeCorner(c, turn);
+  const probe = fingerprint(c, turn);
+  const plan = scanMask(probe, await references(p));
+  if (plan.found) liftMarks(c, probe, plan, turn);
+  report.scanMark = !!plan.found;
+  report.uncertain = plan.uncertain;
+  return corner || !!plan.found;
 }
 function tint(c, style) {
   const frame = recolor(c, style);
@@ -756,9 +825,9 @@ async function pageFor(out, item, compact) {
     try {
       if (
         style.mode === "original" &&
-        (!style.removeMark || !(await flatPage(p)))
+        (!style.removeMark || nativeMarks(p, item) || !(await flatPage(p)))
       )
-        return rotateCopy((await out.copyPages(p.f.editable, [p.n]))[0]);
+        return rotateCopy(await copyPage(out, p, item));
       const hasText = !(await flatPage(p));
       const src = p.f.editable.getPage(p.n);
       if (!hasText) {
@@ -776,7 +845,7 @@ async function pageFor(out, item, compact) {
         }
       }
       if (hasText && style.ink !== "mono" && style.mode !== "scan") {
-        const [copy] = await out.copyPages(p.f.editable, [p.n]);
+        const copy = await copyPage(out, p, item);
         const replaced = rewrite(copy, style);
         if (replaced || ink(await draw(p, null, 100)) < 145)
           return rotateCopy(copy);
@@ -785,15 +854,15 @@ async function pageFor(out, item, compact) {
       console.warn("Using rendered page", e);
     }
   }
-  const c = await draw(
+  const c = await renderedSource(
     p,
-    item.edit,
+    item,
     p.im ? 0 : Math.min(5400, sourceSize || Math.max(w, h) * 3),
   );
   const removed = await cleanWatermark(c, item);
   if (!removed && style.mode === "original" && p.f.editable) {
     try {
-      const [copy] = await out.copyPages(p.f.editable, [p.n]);
+      const copy = await copyPage(out, p, item);
       c.width = 1;
       return rotateCopy(copy);
     } catch (e) {
@@ -843,6 +912,7 @@ async function flatPage(p) {
   return p.flat;
 }
 async function canPreviewDirectly(item) {
+  if (nativeMarks(pages[item.id], item)) return false;
   return (
     item.style.mode === "original" ||
     item.style.ink === "mono" ||
@@ -1014,12 +1084,13 @@ export async function request(path, body) {
       size = body.zoom > 125 ? 2200 : 1200;
     const a = await draw(p, item.edit, size);
     let b,
-      removed = false,
+      report = {},
+      removed = !!nativeMarks(p, item),
       scan = false;
     if (await canPreviewDirectly(item)) {
       b = canvas(a.width, a.height);
       b.getContext("2d", { willReadFrequently: true }).drawImage(a, 0, 0);
-      removed = await cleanWatermark(b, item);
+      removed = await cleanWatermark(b, item, report);
       scan = tint(b, item.style)?.scanGray !== undefined;
     } else
       b = await render(
@@ -1033,6 +1104,11 @@ export async function request(path, body) {
       saving: start > 0.001 ? Math.round(100 * (1 - ink(b) / start)) : null,
       flat: await flatPage(p),
       removed,
+      scanMark: !!report.scanMark,
+      uncertain: !!(
+        item.style.removeMark &&
+        (report.uncertain || markPlan(p).uncertain)
+      ),
       scan,
     });
   }
@@ -1090,7 +1166,7 @@ export async function request(path, body) {
     }
     if (save || autosave) {
       try {
-        const library = await import("./storage.js?v=mark1");
+        const library = await import("./storage.js?v=wide1");
         const indices = [...new Set(list.map((i) => pages[i.id].f.index))];
         const originals = indices.map((i) => sources[i].file);
         const settings = {

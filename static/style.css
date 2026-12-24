@@ -1287,3 +1287,21 @@ body:has(dialog[open]) {
 .controls #markHelp, .controls #markStatus { margin-top: 4px; }
 #markStatus:empty { display: none; }
 #markStatus { color: var(--blue); }
+
+#markPreview {
+  display: grid;
+  justify-items: center;
+  margin: 8px auto 0;
+  gap: 2px;
+}
+#markPreview label {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--ink);
+  padding: 9px 12px;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+#previewMarkStatus { color: var(--blue); }
+#previewMarkStatus:empty { display: none; }

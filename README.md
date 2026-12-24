@@ -6,7 +6,9 @@ Documents are processed on your device. The optional encrypted library uses Inde
 
 PowerPoint requires a modern browser supporting service workers, WebAssembly threads and shared memory. Its initial engine download is about 74 MiB. Large files may exceed available memory, particularly on phones. Check previews for missing fonts and color changes. Standard editable PDF text and backgrounds are processed in page content streams. Scans, grayscale, Eco Color and unsupported page structures can require rendering to pixels. Text on those pages is no longer selectable. Deselect pages to keep original PDF colors and content.
 
-**Remove corner watermark** is off by default. Under Customize colors, choose the pages in Apply to, then enable the checkbox. Choose Original colors to change only the badge. The detector recognizes the round and hanging PW badges in the top-right corner of image-based 16∶9 slides. It samples the surrounding background to fill the marked area. Check the preview, especially on illustrated covers. Text or artwork hidden beneath a badge cannot be recovered.
+**Remove watermarks** is off by default. Choose pages under Apply to and enable the checkbox below the preview or in Customize colors. Choose Original colors to limit edits to watermark removal. Check the comparison before exporting. Undo or turn off removal to restore the original marks.
+
+The detector checks the whole page, including the center. On editable PDFs it looks for tagged watermark layers, annotations, isolated stamp text and repeated translucent images. On scans it looks for faint diagonal or repeated marks on plain backgrounds and recognizes round or hanging PW corner badges. Scanned marks can resemble real artwork. The detector can miss marks, leave traces over diagrams or affect similar shades. It cannot reconstruct details hidden under opaque pixels. This feature is for print cleanup and does not securely redact PDF data.
 
 ## Distributed dependencies and source
 

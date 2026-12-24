@@ -235,7 +235,7 @@ export async function request(path, data = {}) {
     case "pdf":
       return raw(id);
     case "edit": {
-      const engine = await import("./engine.js?v=mark1");
+      const engine = await import("./engine.js?v=wide1");
       engine.close();
       let result;
       if (d.files)

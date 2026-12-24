@@ -40,7 +40,7 @@ function error(msg) {
   errorTimer = setTimeout(() => ($("error").hidden = true), 6500);
 }
 async function post(path, body) {
-  return (await import("../engine.js?v=mark1")).request(path, body);
+  return (await import("../engine.js?v=wide1")).request(path, body);
 }
 async function working(text, fn) {
   $("error").hidden = true;
@@ -59,7 +59,7 @@ function closeJob() {
   sheetCache.clear();
   serial++;
   clearTimeout(timer);
-  if (job) import("../engine.js?v=mark1").then((m) => m.close());
+  if (job) import("../engine.js?v=wide1").then((m) => m.close());
   job = null;
 }
 window.addEventListener("pagehide", closeJob);
@@ -417,7 +417,7 @@ function thumbnails() {
     if (thumb.dataset.source !== source) {
       thumb.dataset.source = source;
       thumb.job = () =>
-        import("../engine.js?v=mark1")
+        import("../engine.js?v=wide1")
           .then((m) => m.thumb(id, edit))
           .then((src) => {
             if (thumb.dataset.source === source) thumb.src = src;
@@ -608,7 +608,12 @@ function preview() {
   const id = ++serial,
     i = state.pages.indexOf(page()),
     p = page();
-  $("markStatus").textContent = "";
+  $("markStatus").textContent = $("previewMarkStatus").textContent = p.style
+    .removeMark
+    ? sheetMode
+      ? "Check individual pages for results."
+      : "Checking this page…"
+    : "";
   const size = imageSize(p);
   const rotate = $("rotateScope");
   rotate.options[0].textContent = "Page " + (i + 1);
@@ -690,10 +695,16 @@ function preview() {
         $(name).src = "data:image/png;base64," + result.images[k];
         $(name).style.opacity = 1;
       });
-      if (p.style.removeMark)
-        $("markStatus").textContent = result.removed
-          ? "Corner watermark removed on this page."
-          : "No matching badge detected on this page.";
+      if (p.style.removeMark) {
+        let status = "No clear watermark found on this page.";
+        if (result.scanMark)
+          status = "Faded mark reduced. Check for traces over text and diagrams.";
+        else if (result.removed) status = "Watermark removed on this page.";
+        if (result.uncertain)
+          status = (result.removed ? status + " " : "") +
+            "Uncertain marks left in place to protect the page.";
+        $("markStatus").textContent = $("previewMarkStatus").textContent = status;
+      }
       if (result.scan)
         $("warning").textContent =
           "Scan cleanup applied. Check faint writing and diagrams before printing. Uncheck this page to keep its original colors.";
@@ -712,6 +723,7 @@ function preview() {
     } catch (e) {
       if (id === serial) {
         $("saving").textContent = "Preview unavailable";
+        $("markStatus").textContent = $("previewMarkStatus").textContent = "";
         error(e.message);
       }
     }
@@ -810,11 +822,15 @@ function inScope(p, scope) {
 function syncMark() {
   const targets = state.pages.filter((p) => inScope(p, state.scope));
   const count = targets.filter((p) => p.style.removeMark).length;
-  $("removeMark").checked = count > 0 && count === targets.length;
-  $("removeMark").indeterminate = count > 0 && count < targets.length;
+  for (const control of [$("removeMark"), $("previewRemove")]) {
+    control.checked = count > 0 && count === targets.length;
+    control.indeterminate = count > 0 && count < targets.length;
+  }
+  $("previewRemove").nextSibling.textContent =
+    " Remove watermarks · " + $("scope").selectedOptions[0].textContent;
 }
-$("removeMark").onchange = () => {
-  const enabled = $("removeMark").checked,
+$("previewRemove").onchange = $("removeMark").onchange = (event) => {
+  const enabled = event.target.checked,
     scope = $("scope").value;
   const targets = state.pages.filter((p) => inScope(p, scope));
   if (!targets.length) {
@@ -1376,7 +1392,7 @@ button("editPhoto", () => {
       error("Could not open this image. Please try again.");
     }
   };
-  import("../engine.js?v=mark1")
+  import("../engine.js?v=wide1")
     .then((m) => m.thumb(p.id, null, true))
     .then((src) => (image.src = src))
     .catch(image.onerror);

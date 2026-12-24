@@ -8,7 +8,7 @@
     />
     <title>InkSaver — Print-Friendly PDF & Image Converter</title>
     <link rel="icon" href="./static/files.svg" />
-    <link rel="stylesheet" href="./static/style.css?v=mark1" />
+    <link rel="stylesheet" href="./static/style.css?v=wide1" />
     <script defer src="./static/icons.js"></script>
     <link rel="stylesheet" href="./static/library.css" />
     <script defer src="./static/library-icons.js"></script>
@@ -26,8 +26,8 @@
       }
       navigator.serviceWorker?.register("./isolate.js").catch(console.warn);
     </script>
-    <script defer src="./static/app.js?v=mark1"></script>
-    <script defer src="./static/library.js?v=mark1"></script>
+    <script defer src="./static/app.js?v=wide1"></script>
+    <script defer src="./static/library.js?v=wide1"></script>
   </head>
   <body>
     <header>
@@ -263,6 +263,10 @@
               <i data-i="ChevronRight"></i>
             </button>
           </div>
+          <div id="markPreview">
+            <label><input type="checkbox" id="previewRemove" /> Remove watermarks</label>
+            <small id="previewMarkStatus" role="status"></small>
+          </div>
           <p id="saving" role="status"></p>
           <p id="warning"></p>
           <small
@@ -301,8 +305,8 @@
           <small id="note"></small>
           <div id="colors"></div>
           <button id="apply" class="outline">Apply colors</button>
-          <label class="markChoice"><input type="checkbox" id="removeMark" aria-describedby="markHelp" /> Remove corner watermark</label>
-          <small id="markHelp">Detects the PW badge on image-based slides. Uses the pages chosen under Apply to.</small>
+          <label class="markChoice"><input type="checkbox" id="removeMark" aria-describedby="markHelp" /> Remove watermarks</label>
+          <small id="markHelp">Checks the whole page for watermark layers, faded stamps and repeated marks. Uses the pages chosen under Apply to.</small>
           <small id="markStatus" role="status"></small>
           <hr />
           <h3 id="printPanel"><i data-i="Printer"></i> Print layout</h3>
