@@ -40,7 +40,7 @@ function error(msg) {
   errorTimer = setTimeout(() => ($("error").hidden = true), 6500);
 }
 async function post(path, body) {
-  return (await import("../engine.js?v=stay1")).request(path, body);
+  return (await import("../engine.js?v=clean1")).request(path, body);
 }
 async function working(text, fn) {
   $("error").hidden = true;
@@ -59,7 +59,7 @@ function closeJob() {
   sheetCache.clear();
   serial++;
   clearTimeout(timer);
-  if (job) import("../engine.js?v=stay1").then((m) => m.close());
+  if (job) import("../engine.js?v=clean1").then((m) => m.close());
   job = null;
 }
 window.addEventListener("pagehide", closeJob);
@@ -188,6 +188,7 @@ function load(files = [null]) {
       state.active = offset;
     } else {
       state = initial();
+      resetFilename();
       $("format").value = $("outputMode").value = "combined";
       past = [];
       future = [];
@@ -413,7 +414,7 @@ function thumbnails() {
     if (thumb.dataset.source !== source) {
       thumb.dataset.source = source;
       thumb.job = () =>
-        import("../engine.js?v=stay1")
+        import("../engine.js?v=clean1")
           .then((m) => m.thumb(id, edit))
           .then((src) => {
             if (thumb.dataset.source === source) thumb.src = src;
@@ -791,6 +792,7 @@ function apply() {
     return;
   }
   const style = { ...defaults(), mode };
+  if (mode === "max") style.ink = $("inkChoice").value;
   if (mode === "custom") {
     for (const k of ["bg", "fg"])
       style[k] = $(k + "On").checked ? $(k + "Pick").value.toUpperCase() : null;
@@ -798,12 +800,13 @@ function apply() {
   }
   if (mode === "notes") sheetMode = true;
   change(() => {
-    if (mode === "notes") state.layout = notesLayout();
+    if (mode === "notes")
+      state.layout = { ...notesLayout(), quality: state.layout.quality };
     for (const p of state.pages)
       if (
         scope === "all" ||
         (scope === "file"
-          ? sourceIndex(p.id) === sourceIndex(state.active)
+          ? p.checked && sourceIndex(p.id) === sourceIndex(state.active)
           : scope === "current"
             ? p === page()
             : selection.has(p.id))
@@ -812,6 +815,11 @@ function apply() {
         p.checked = true;
         delete p.savedStyle;
       }
+    if (scope === "file" && !page().checked)
+      state.active =
+        state.pages.find(
+          (p) => p.checked && sourceIndex(p.id) === sourceIndex(state.active),
+        )?.id ?? state.active;
     if (scope === "selected" && !selection.has(state.active))
       state.active = selection.values().next().value;
   });
@@ -820,6 +828,9 @@ $("mode").onchange = () => {
   if ($("mode").value === "custom") setColors(custom);
   apply();
 };
+$("inkChoice").onchange = apply;
+$("quality").onchange = () =>
+  change(() => (state.layout.quality = $("quality").value));
 button("apply", apply);
 function setColors(style) {
   for (const k of ["bg", "fg"]) {
@@ -832,6 +843,9 @@ function syncControls() {
   const s = page().style;
   $("scope").value = state.scope;
   $("mode").value = s.mode;
+  $("inkOptions").hidden = s.mode !== "max";
+  $("inkChoice").value = s.ink || "art";
+  $("quality").value = state.layout.quality || "compact";
   $("colors").hidden = ["gray", "original", "eco", "notes"].includes(s.mode);
   setColors(s);
   $("note").textContent = {
@@ -844,6 +858,12 @@ function syncControls() {
     custom:
       "Choose colors for the background and writing. InkSaver tries to preserve photos and diagrams.",
   }[s.mode];
+  if (s.mode === "max" && s.ink === "mono")
+    $("note").textContent =
+      "Removes color from the entire page. Text becomes a printed image.";
+  if (s.mode === "max" && s.ink === "color")
+    $("note").textContent =
+      "Keeps colored marks on scanned slides and darkens them for white paper.";
   if (s.mode === "custom" && s.bg && s.fg) {
     const luminance = (hex) =>
       hex
@@ -901,6 +921,8 @@ function render() {
 }
 let draftOrder, included, fileDrag;
 function openFiles() {
+  $("batchName").value = $("exportName").value;
+  $("batchName").placeholder = $("exportName").placeholder;
   draftOrder = fileOrder();
   included = new Set(draftOrder.filter((i) => !state.excluded.includes(i)));
   if (!included.size) included = new Set(draftOrder);
@@ -1026,6 +1048,7 @@ function summarizeFiles() {
             suffix;
 }
 function commitFiles() {
+  $("exportName").value = $("batchName").value;
   $("fileManager").close();
   const previous = fileOrder();
   const reordered = draftOrder.some((idx, i) => idx !== previous[i]);
@@ -1051,6 +1074,29 @@ button("exportNow", () => {
   );
   download(mode, pages);
 });
+let sequence = 1;
+function nextSequence() {
+  try {
+    const n = Number(localStorage.getItem("inkNextDownload"));
+    if (Number.isSafeInteger(n) && n > sequence) sequence = n;
+  } catch {}
+  return sequence;
+}
+function resetFilename(name = "") {
+  $("exportName").value = name;
+  $("exportName").placeholder = "Ink Saver " + nextSequence();
+}
+function exportStem() {
+  return $("exportName")
+    .value.trim()
+    .replace(/\.(pdf|zip|png|jpe?g)$/i, "")
+    .replace(/[\\/:*?"<>|\x00-\x1f]/g, "_")
+    .replace(/^\.+|[. ]+$/g, "")
+    .trim();
+}
+function exportLayout() {
+  return { ...state.layout, quality: state.layout.quality || "compact" };
+}
 function download(mode, pages) {
   const image = mode === "png" || mode === "jpg";
   const zip = mode !== "combined" && !image;
@@ -1061,9 +1107,25 @@ function download(mode, pages) {
         ? "Preparing PDFs…"
         : "Preparing print-ready PDF…",
     async () => {
+      const stem = exportStem(),
+        start = nextSequence();
+      const count = zip
+        ? new Set(
+            pages.map((p) => {
+              const i = sourceIndex(p.id);
+              return mode === "mixed" && included.has(i) ? -1 : i;
+            }),
+          ).size
+        : 1;
+      const names = Array.from({ length: count }, (_, i) =>
+        stem
+          ? stem + (count > 1 ? " " + (i + 1) : "")
+          : "Ink Saver " + (start + i),
+      );
       const res = await post(url(zip ? "separate" : "export"), {
+        names,
         pages,
-        layout: state.layout,
+        layout: exportLayout(),
         format: image ? mode : "pdf",
         autosave: !image && Boolean(accountState.user?.autosave),
         combine: mode === "mixed" ? [...included] : [],
@@ -1083,20 +1145,20 @@ function download(mode, pages) {
         error(
           "Downloaded, but automatic saving failed. Check your account and storage.",
         );
-      const first = sourceIndex(pages[0].id);
-      const stem = pages.every((p) => sourceIndex(p.id) === first)
-        ? job.files[first].name.replace(/\.[^.]*$/, "")
-        : "Combined";
-      a.download = image
-        ? res.headers.get("Content-Type").includes("zip")
-          ? "InkSaver-images.zip"
-          : stem + "-InkSaver." + mode
-        : zip
-          ? "InkSaver-PDFs.zip"
-          : stem + "-InkSaver.pdf";
+      const archive =
+        zip || (image && res.headers.get("Content-Type")?.includes("zip"));
+      a.download =
+        (stem || names[0]) + (archive ? ".zip" : image ? "." + mode : ".pdf");
       document.body.append(a);
       a.click();
       a.remove();
+      if (!stem) {
+        sequence = start + count;
+        try {
+          localStorage.setItem("inkNextDownload", String(sequence));
+        } catch {}
+        resetFilename();
+      }
       setTimeout(() => URL.revokeObjectURL(a.href), 60000);
     },
   );
@@ -1264,7 +1326,7 @@ button("editPhoto", () => {
       error("Could not open this image. Please try again.");
     }
   };
-  import("../engine.js?v=stay1")
+  import("../engine.js?v=clean1")
     .then((m) => m.thumb(p.id, null, true))
     .then((src) => (image.src = src))
     .catch(image.onerror);

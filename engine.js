@@ -1,4 +1,4 @@
-import { classNotes } from "./notes.js?v=stay1";
+import { classNotes } from "./notes.js?v=clean1";
 import {
   PDFDocument,
   PDFName,
@@ -24,13 +24,13 @@ const canvas = (w, h) =>
     width: Math.max(1, Math.round(w)),
     height: Math.max(1, Math.round(h)),
   });
-const blob = (c, t = "image/png") =>
+const blob = (c, t = "image/png", quality = 0.98) =>
   new Promise((resolve, reject) =>
     c.toBlob(
       (b) =>
         b ? resolve(b) : reject(Error("Image too large for this device.")),
       t,
-      0.98,
+      quality,
     ),
   );
 const rgb = (h) =>
@@ -176,7 +176,12 @@ function ink(c) {
 // Build a small coverage map. Writing has paper between strokes, whereas
 // pictures and filled shapes cover most of a neighbourhood. Grow only from
 // dense interiors so fine lines next to a photograph retain their color.
-function artworkMask(c, base, framed) {
+// A navy gradient can be brighter than the hair and clothes in an
+// illustration. Separate its hue before measuring artwork density.
+function navyBackground(r, g, b) {
+  return r < 19 && g < 19 && b < 82 && b > Math.max(r, g) + 10;
+}
+function artworkMask(c, base, framed, clean, navy, highlighted) {
   const scale = Math.min(1, 800 / Math.max(c.width, c.height));
   const probe = canvas(c.width * scale, c.height * scale);
   const { width: w, height: h } = probe;
@@ -209,6 +214,15 @@ function artworkMask(c, base, framed) {
   }
   integral((i) => {
     const k = i * 4;
+    // Themed boards have gradients, watermarks and tinted highlights.
+    // Count only substantial bright regions as printed illustrations.
+    if (navy)
+      return navyBackground(pixels[k], pixels[k + 1], pixels[k + 2]) ? 0 : 1;
+    if (clean)
+      return Math.max(pixels[k], pixels[k + 1], pixels[k + 2]) >
+        (highlighted ? 155 : 85)
+        ? 1
+        : 0;
     return Math.max(
       Math.abs(pixels[k] - base[0]),
       Math.abs(pixels[k + 1] - base[1]),
@@ -219,12 +233,13 @@ function artworkMask(c, base, framed) {
   });
   const radius = Math.max(3, Math.round(Math.min(w, h) / 65));
   // Dense bold type inside a white inset leaves less paper visible.
-  const minCoverage = framed ? 0.58 : 0.81;
+  const minCoverage = framed ? 0.58 : navy ? 0.66 : 0.81;
   const core = new Uint8Array(w * h);
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++)
       core[y * w + x] =
-        coverage(x, y, radius) > minCoverage && coverage(x, y, 2 * radius) > 0.56
+        coverage(x, y, radius) > minCoverage &&
+        coverage(x, y, 2 * radius) > 0.56
           ? 1
           : 0;
   integral((i) => core[i]);
@@ -252,9 +267,22 @@ function artworkMask(c, base, framed) {
   full.width = 1;
   return result;
 }
-function tint(c, { mode, bg, fg }) {
+function tint(c, style) {
+  const frame = recolor(c, style);
+  if (style.mode !== "max" || style.ink !== "mono") return frame;
+  const ctx = c.getContext("2d");
+  const output = frame || ctx.getImageData(0, 0, c.width, c.height);
+  const d = output.data;
+  for (let i = 0; i < d.length; i += 4)
+    d[i] =
+      d[i + 1] =
+      d[i + 2] =
+        0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+  ctx.putImageData(output, 0, 0);
+  return output;
+}
+function recolor(c, { mode, bg, fg, ink }) {
   if (mode === "original") return;
-  if (mode === "notes") return classNotes(c);
   const ctx = c.getContext("2d"),
     frame = ctx.getImageData(0, 0, c.width, c.height),
     d = frame.data;
@@ -301,8 +329,31 @@ function tint(c, { mode, bg, fg }) {
     paper = common && light > (d.length / 16) * 0.5;
   const base = [(peak >> 8) * 16, ((peak >> 4) & 15) * 16, (peak & 15) * 16];
   if (!board && !paper && !["eco", "gray"].includes(mode)) return;
+  // Class notes keeps its pen-color mapping on solid blackboards.
+  // Patterned templates need the stronger paper cleanup instead.
+  if (mode === "notes") {
+    if (!board || (hist[0] > samples * 0.62 && light < samples * 0.016))
+      return classNotes(c);
+    mode = "max";
+    ink = "color";
+  }
+  const clean = board && mode === "max";
+  const navy = clean && base[2] >= 16 && base[2] > base[0] && base[2] > base[1];
+  // Translucent marker strokes have broad midtone bands under bright text.
+  let marker = 0;
+  if (clean && !navy) {
+    for (let i = 0; i < d.length; i += 16) {
+      const hi = Math.max(d[i], d[i + 1], d[i + 2]);
+      if (hi > 94 && hi < 146 && hi - Math.min(d[i], d[i + 1], d[i + 2]) > 45)
+        marker++;
+    }
+  }
+  const highlighted = marker > samples * 0.023 && light > samples * 0.016;
+  const solid = hist[0] > samples * 0.62 && !highlighted;
   const protection =
-    mode === "custom" || mode === "max" ? artworkMask(c, base, framed) : null;
+    mode === "custom" || mode === "max"
+      ? artworkMask(c, base, framed, clean && !solid, navy, highlighted)
+      : null;
   const back = rgb(bg),
     front = rgb(fg);
   for (let i = 0; i < d.length; i += 4) {
@@ -322,6 +373,14 @@ function tint(c, { mode, bg, fg }) {
     const art = protection[i] / 255;
     const interior = protection[i + 1] / 255;
     if (interior === 1) continue;
+    if (
+      navy &&
+      (navyBackground(r, g, b) || (r < 26 && g < 26 && b > 22 && b < 85))
+    ) {
+      d[i] = d[i + 1] = d[i + 2] = 255;
+      continue;
+    }
+    if (navy && (art > 0 || (r > 145 && g > 100 && b < 80))) continue;
     if (!board && Math.max(r, g, b) - Math.min(r, g, b) > 40) continue;
     let t = board
       ? Math.max(
@@ -330,6 +389,30 @@ function tint(c, { mode, bg, fg }) {
           (b - base[2]) / (255 - base[2]),
         )
       : 1 - v / 255;
+    if (clean) {
+      const high = Math.max(r, g, b);
+      // Ignore dark red/blue theme textures. Keep saturated thin pen
+      // strokes, even if a channel has low luminance.
+      const floor =
+        highlighted && high - Math.min(r, g, b) > 24
+          ? 145
+          : solid
+            ? 13
+            : Math.min(82, 60 + (high - v) * 0.28);
+      t = Math.max(0, Math.min(1, (high - floor) / (226 - floor)));
+      if (
+        ink === "color" &&
+        high - Math.min(r, g, b) > 36 &&
+        high > 85 &&
+        !art
+      ) {
+        // Preserve the hue of colored handwriting on white paper.
+        const factor = Math.min(1, 118 / Math.max(1, v));
+        for (let j = 0; j < 3; j++)
+          d[i + j] = 255 + (d[i + j] * factor - 255) * t;
+        continue;
+      }
+    }
     if (t < 0.065) t = 0;
     // Feather the outer edge against the new paper color without inverting
     // anti-aliased pixels. Keep shadow detail inside the illustration.
@@ -458,8 +541,8 @@ function rewrite(pg, style) {
 const cacheLimit = (navigator.deviceMemory <= 4 ? 24 : 64) * 1024 * 1024;
 const rasters = new Map();
 let used = 0;
-function cacheKey(item) {
-  return JSON.stringify([item.id, item.style, item.edit]);
+function cacheKey(item, compact) {
+  return JSON.stringify([item.id, item.style, item.edit, compact]);
 }
 function remember(key, image) {
   const size = image.bytes.length;
@@ -472,8 +555,20 @@ function remember(key, image) {
   used += size;
   rasters.set(key, image);
 }
-async function encode(c, frame) {
+async function encode(c, frame, compact) {
   const { width, height } = c;
+  if (compact) {
+    const image = await blob(c, "image/jpeg", 0.93);
+    if (image.type === "image/jpeg") {
+      c.width = 1;
+      return {
+        width,
+        height,
+        bytes: new Uint8Array(await image.arrayBuffer()),
+        jpeg: true,
+      };
+    }
+  }
   // The canvas is painted on opaque white. Encode RGB directly in the PDF's
   // native Flate format, avoiding a PNG encode, decode and second compression.
   if (typeof CompressionStream === "function") {
@@ -517,7 +612,7 @@ async function rasterPage(out, w, h, image) {
         Height: image.height,
         ColorSpace: "DeviceRGB",
         BitsPerComponent: 8,
-        Filter: "FlateDecode",
+        Filter: image.jpeg ? "DCTDecode" : "FlateDecode",
       }),
     );
     const name = pg.node.newXObject("Image", ref);
@@ -530,11 +625,11 @@ async function rasterPage(out, w, h, image) {
   return pg;
 }
 
-async function pageFor(out, item) {
+async function pageFor(out, item, compact) {
   const p = pages[item.id],
     style = item.style,
     [w, h] = dimensions(p, item.edit);
-  const key = cacheKey(item),
+  const key = cacheKey(item, compact),
     cached = rasters.get(key);
   if (cached) return rasterPage(out, w, h, cached);
   let sourceSize = 0;
@@ -544,7 +639,7 @@ async function pageFor(out, item) {
         return (await out.copyPages(p.f.editable, [p.n]))[0];
       const hasText = !(await flatPage(p));
       const src = p.f.editable.getPage(p.n);
-      if (style.mode === "notes" && !hasText) {
+      if (!hasText) {
         // Avoid upsampling a single slide-sized scan before printing.
         const objects = src.node
           .Resources()
@@ -554,10 +649,11 @@ async function pageFor(out, item) {
           const obj = src.doc.context.lookup(objects[0][1]).dict;
           const iw = obj.lookup(PDFName.of("Width"))?.asNumber(),
             ih = obj.lookup(PDFName.of("Height"))?.asNumber();
-          if (Math.abs(iw / ih - w / h) < 0.005) sourceSize = Math.max(iw, ih);
+          if (Math.abs(iw / ih - w / h) < 0.005 && iw >= w * 0.75)
+            sourceSize = Math.max(iw, ih);
         }
       }
-      if (hasText && src.getRotation().angle === 0) {
+      if (hasText && style.ink !== "mono" && src.getRotation().angle === 0) {
         const [copy] = await out.copyPages(p.f.editable, [p.n]);
         const replaced = rewrite(copy, style);
         if (replaced || ink(await draw(p, null, 100)) < 145) return copy;
@@ -572,7 +668,7 @@ async function pageFor(out, item) {
     p.im ? 0 : Math.min(5400, sourceSize || Math.max(w, h) * 3),
   );
   const pixels = tint(c, style);
-  const image = await encode(c, pixels);
+  const image = await encode(c, pixels, compact && style.mode !== "original");
   if (pages[item.id] === p) remember(key, image);
   return rasterPage(out, w, h, image);
 }
@@ -616,6 +712,7 @@ async function flatPage(p) {
 async function canPreviewDirectly(item) {
   return (
     item.style.mode === "original" ||
+    item.style.ink === "mono" ||
     ["eco", "gray"].includes(item.style.mode) ||
     flatPage(pages[item.id])
   );
@@ -682,6 +779,7 @@ async function sheetPreview(items, layout, size, cancelled) {
   return image;
 }
 async function make(items, layout, progress = false) {
+  const compact = progress && layout.quality === "compact";
   const out = await PDFDocument.create(),
     count = +layout.count,
     m = (+layout.margin * 72) / 25.4;
@@ -702,7 +800,7 @@ async function make(items, layout, progress = false) {
           lastYield = performance.now();
         }
       }
-      const pending = ahead || pageFor(out, item);
+      const pending = ahead || pageFor(out, item, compact);
       const next = items[i + j + 1];
       ahead = null;
       if (
@@ -713,7 +811,7 @@ async function make(items, layout, progress = false) {
         (navigator.deviceMemory ?? 4) >= 4 &&
         Math.max(pages[next.id].w, pages[next.id].h) <= 1440
       ) {
-        ahead = pageFor(out, next);
+        ahead = pageFor(out, next, compact);
         ahead.catch(() => {}); // handled on the next iteration, even if it finishes first
       }
       const pg = await pending;
@@ -820,10 +918,17 @@ export async function request(path, body) {
     saved = false,
     failed = false;
   for (const [k, list] of groups) {
-    const data = await make(list, layout, true),
+    const data = await make(
+        list,
+        format && format !== "pdf"
+          ? { ...layout, quality: "lossless" }
+          : layout,
+        true,
+      ),
       n = Math.ceil(list.length / +layout.count);
     const name =
       save?.name ||
+      body.names?.[Object.keys(files).length] ||
       (list.every((x) => pages[x.id].f === pages[list[0].id].f)
         ? pages[list[0].id].f.file.name.replace(/\.[^.]+$/, "")
         : "Combined");
@@ -846,7 +951,7 @@ export async function request(path, body) {
     }
     if (save || autosave) {
       try {
-        const library = await import("./storage.js?v=stay1");
+        const library = await import("./storage.js?v=clean1");
         const indices = [...new Set(list.map((i) => pages[i.id].f.index))];
         const originals = indices.map((i) => sources[i].file);
         const settings = {
@@ -893,8 +998,7 @@ export async function request(path, body) {
         failed = true;
       }
     }
-    if (action === "separate")
-      files[Object.keys(files).length + 1 + " - " + safe(name) + ".pdf"] = data;
+    if (action === "separate") files[safe(name) + ".pdf"] = data;
     else
       result = new Response(data, {
         headers: { "Content-Type": "application/pdf" },

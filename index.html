@@ -26,8 +26,8 @@
       }
       navigator.serviceWorker?.register("./isolate.js").catch(console.warn);
     </script>
-    <script defer src="./static/app.js?v=stay1"></script>
-    <script defer src="./static/library.js?v=stay1"></script>
+    <script defer src="./static/app.js?v=clean1"></script>
+    <script defer src="./static/library.js?v=clean1"></script>
   </head>
   <body>
     <header>
@@ -277,6 +277,13 @@
               <option value="original">Original colors</option>
             </select></label
           >
+          <label id="inkOptions">Keep color in
+            <select id="inkChoice">
+              <option value="art">Diagrams and photos</option>
+              <option value="color">Diagrams and handwriting</option>
+              <option value="mono">None · black and white</option>
+            </select>
+          </label>
           <small id="note"></small>
           <div id="colors"></div>
           <button id="apply" class="outline">Apply colors</button>
@@ -316,6 +323,14 @@
                 id="margin"
             /></label>
           </div>
+          <label>PDF size
+            <select id="quality">
+              <option value="compact">Smaller · high-quality JPEG</option>
+              <option value="lossless">Lossless · larger file</option>
+            </select>
+          </label>
+          <small>Applies to converted scans and images. Original PDF pages stay unchanged.</small>
+          <label>File name<input id="exportName" type="text" autocomplete="off" maxlength="110" /></label>
           <label id="singleOutput"
             >Download format<select id="format">
               <option value="combined">PDF</option>
@@ -428,6 +443,8 @@
           <option value="jpg">JPG images of checked files</option>
         </select></label
       >
+      <label>File name<input id="batchName" type="text" autocomplete="off" maxlength="110" /></label>
+      <small>Separate PDFs are numbered in export order.</small>
       <p id="fileSummary" role="status"></p>
       <div class="row fileActions">
         <button class="outline" id="saveOrder">Apply order</button>
